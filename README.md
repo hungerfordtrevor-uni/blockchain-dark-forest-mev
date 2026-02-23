@@ -1,2 +1,32 @@
-# blockchain-dark-forest-mev
-Capstone Project Repository
+# Blockchain Dark Forest – MEV Analysis
+
+## Overview
+
+This project explores Miner Extractable Value (MEV) in blockchain environments.  
+The goal is to identify adversarial transaction behaviour ("Dark Forest" activity), analyse extraction patterns, and quantify potential value impact.
+
+This work is completed as part of the UniSA Capstone Project.
+
+---
+
+## Project Objectives
+
+- Collect and structure public blockchain transaction data
+- Detect potential MEV patterns (e.g. sandwich attacks, frontrunning)
+- Analyse frequency and financial impact
+- Visualise trends and findings
+- Propose mitigation insights
+
+---
+
+## Team Members
+
+- Trevor Hungerford  
+- Timothy Lotus
+- Akalahandi Pasan De Silva
+- Rameen Qureshi  
+- 
+
+---
+
+## Project Structure
