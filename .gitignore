@@ -1,3 +1,12 @@
+#### Capstone Project Added ignores ###
+
+# Secret / local env
+.env
+.env.*
+
+#######################################
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
