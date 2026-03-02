@@ -5,3 +5,4 @@ pandas
 
 matplotlib
 tzdata
+pywin313 <- possibly, but we will need to actually create and maintain this file with pip freeze. Only manually updating something like pywin311 to pywin313
