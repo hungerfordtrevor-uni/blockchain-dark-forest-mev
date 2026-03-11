@@ -1,4 +1,6 @@
 import sqlite3
+import os
+from web3 import Web3
 
 DB_NAME = "mev_data.db"
 
@@ -62,10 +64,59 @@ def setup_database():
     return conn
 
 
+def fetch_and_store_block(w3, conn, block_number):
+    print(f"[*] Fetching block {block_number}...")
+
+    block = w3.eth.get_block(block_number, full_transactions=True)
+    cursor = conn.cursor()
+
+    cursor.execute('''
+        INSERT OR IGNORE INTO blocks (block_number, block_timestamp, block_hash)
+        VALUES (?, ?, ?)
+    ''', (block.number, block.timestamp, block.hash.hex()))
+
+    # TODO: remove the [:10] slice later. just limiting it for testing right now so we don't blow up the db
+    for tx in block.transactions[:10]:
+
+        # normalize gas to gwei to make it readable
+        gas_price = tx.get('gasPrice', 0) / 10**9
+
+        # explicitly dropping r, s, v and blob stuff to save db space
+        cursor.execute('''
+            INSERT OR IGNORE INTO transactions (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (tx.hash.hex(), block.number, tx['from'], tx['to'], tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0)))
+
+    conn.commit()
+    print(
+        f"[+] Saved block {block.number} and {len(block.transactions[:10])} sample txs.")
+
+
 def main():
-    print("[*] Initializing DB schema...")
+    print("[*] Initializing DB...")
     conn = setup_database()
-    print("[+] DB setup complete.")
+
+    # Try to use Trevor's setup, otherwise fallback to local env var
+    try:
+        from src.config import get_alchemy_url
+        alchemy_url = get_alchemy_url()
+    except ImportError:
+        alchemy_url = os.getenv("ALCHEMY_URL")
+
+    if not alchemy_url:
+        print("[!] Error: ALCHEMY_URL not found. Check your .env file.")
+        return
+
+    print("[*] Connecting to Alchemy...")
+    w3 = Web3(Web3.HTTPProvider(alchemy_url))
+
+    if w3.is_connected():
+        print("[+] Connected to Ethereum network!")
+        latest_block = w3.eth.get_block_number()
+        fetch_and_store_block(w3, conn, latest_block)
+    else:
+        print("[!] Failed to connect to Alchemy. Check network or URL.")
+
     conn.close()
 
 
