@@ -1,5 +1,6 @@
 import sqlite3
 import os
+import time
 from web3 import Web3
 
 DB_NAME = "mev_data.db"
@@ -64,6 +65,26 @@ def setup_database():
     return conn
 
 
+def get_block_by_timestamp(w3, target_timestamp):
+    # Tim's binary search idea to save API calls
+    print(f"[*] Running binary search for timestamp {target_timestamp}...")
+    low = 0
+    high = w3.eth.get_block_number()
+
+    while low <= high:
+        mid = (low + high) // 2
+        block = w3.eth.get_block(mid)
+
+        if block.timestamp == target_timestamp:
+            return mid
+        elif block.timestamp < target_timestamp:
+            low = mid + 1
+        else:
+            high = mid - 1
+
+    return low
+
+
 def fetch_and_store_block(w3, conn, block_number):
     print(f"[*] Fetching block {block_number}...")
 
@@ -113,6 +134,13 @@ def main():
     if w3.is_connected():
         print("[+] Connected to Ethereum network!")
         latest_block = w3.eth.get_block_number()
+
+        # test the binary search logic for ~1 hour ago
+        one_hour_ago = int(time.time()) - 3600
+        start_block = get_block_by_timestamp(w3, one_hour_ago)
+        print(f"[+] Binary search found starting block: {start_block}")
+
+        # pull the latest block just to populate the DB
         fetch_and_store_block(w3, conn, latest_block)
     else:
         print("[!] Failed to connect to Alchemy. Check network or URL.")
