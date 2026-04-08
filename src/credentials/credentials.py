@@ -1,0 +1,127 @@
+import yaml
+import json
+
+class Credentials():
+    """
+    A class to load, store, and access credentials as defined by
+    the config file.
+
+    Variables:
+        *.provider (string): The provider of the API key 
+        *.url      (string): The url the API key is for
+        *.api_key  (string): The API key
+
+    Functions:
+        failCredential(): Update a credential as failed / invalid and cycle to
+        the next available key
+    """
+    def __init__(self) -> None:
+        with open('config.yaml', 'r') as file:
+            self.__credentials = yaml.safe_load(file)
+
+        # Extract only the credentials from the config
+        self.__credentials = self.__credentials["credentials"]
+
+        # Format each credential with the two following attributes.
+        # - A valid flag that disables upon failure. Resets with each run
+        # - A normalized per/second rate limit based on the fastest rate. Upon 
+        #   reaching the limit, this will failover to the next key.
+        for cred in self.__credentials:
+            # Check to ensure all required values are in config file
+            try:
+                if "provider" not in cred.keys() or "api-key" not in cred.keys() or "url" not in cred.keys():
+                    raise KeyError("A credential in config file is invalid. It must contain a 'provider', 'api-key', and 'url'")
+            except Exception as e:
+                print(e)
+                cred["is-valid"] = False
+                continue
+
+            # Attempt to normalize the rate.
+            try:
+                rate_per_second = self.__rate_normalizer__(cred)
+                if rate_per_second == 0.0:
+                    cred["is-valid"] = False
+                    continue
+
+                # Save the rate into the credential and ark it as valid
+                cred["rate-per-second"] = rate_per_second
+                cred["is-valid"] = True
+
+            except Exception as e:
+                # Print out a warning message about the credential that failed and why
+                print(f"Credential failed!\nProvider: {cred["provider"]}\nURL: {cred["url"]}\n error: {e}")
+                cred["is-valid"] = False
+                continue
+
+        # Drop all invalid keys
+        self.__credentials = [cred for cred in self.__credentials if cred["is-valid"]]
+        number_of_credentials = len(self.__credentials)
+
+        # Throw error if there a no valid credentials
+        if number_of_credentials == 0:
+            raise ValueError("There are no valid credentials to use")
+
+        # Sort valid keys based on rate-per-second
+        self.__credentials.sort(key=lambda x: x["rate-per-second"], reverse=True)
+
+        # Save the fastest credential as the currently available one.
+        self.__current_credential = 0  # position in the current credentials lest that is being used (0 value list)
+        self.__number_of_credentials = number_of_credentials
+        
+        self.__update_credential__()
+
+    def getCredential(self):
+        """
+        Returns the first valid credential with the highest rate-limit
+        """
+        print(json.dumps(self.__credentials, indent="  "))
+
+    def failCredential(self):
+        """
+        This function updates an api key as invalid and will cycle to the next key. If there are no more keys
+        available, it will throw a ValueError
+        """
+        # Increment the current credential number and ensure it is valid
+        self.__current_credential = self.__current_credential + 1
+        if self.__current_credential < self.__number_of_credentials:
+            self.__update_credential__()
+        else:
+            raise ValueError("No more valid API keys")
+
+    def __update_credential__(self):
+        """
+        This function will update the class' public credentials that are accessed via:
+        - credential.provider
+        - credential.url
+        - credential.api_key
+        """
+        self.provider = self.__credentials[self.__current_credential]["provider"]
+        self.url = self.__credentials[self.__current_credential]["url"]
+        self.api_key = self.__credentials[self.__current_credential]["api-key"]
+
+
+    def __rate_normalizer__(self, cred: dict) -> float:
+        """
+        This function will normalize the rate limits of a credential and return the one with the
+        highest rate
+        """
+        rates = []
+        key_capacity = 0.95  # Percentage of max speed that they key should operate at.
+
+        # Add each key in a per second rate
+        for key, value in cred["rate-limit"].items():
+            match key:
+                case "requests-per-second": rates.append(value * key_capacity)
+                case "requests-per-minute": rates.append(value / 60 * key_capacity)
+                case "requests-per-hour": rates.append(value / 60 / 60 * key_capacity)
+                case "requests-per-day": rates.append(value / 24 / 60 / 60 * key_capacity)
+                case "requests-per-month": rates.append(value / 28 / 24 / 60 / 60 * key_capacity)
+                case _: pass
+
+        # Throw error on no valid rates
+        if len(rates) == 0:
+            raise KeyError("No valid rate limits were supplied")
+
+        # Return the highest rate
+        rates.sort(reverse=True)
+        return rates[0]
