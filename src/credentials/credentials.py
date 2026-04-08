@@ -3,8 +3,7 @@ import json
 
 class Credentials():
     """
-    A class to load, store, and access credentials as defined by
-    the config file.
+    A class to load, store, and access credentials as defined by the config file.
 
     Variables:
         *.provider (string): The provider of the API key 
@@ -12,8 +11,7 @@ class Credentials():
         *.api_key  (string): The API key
 
     Functions:
-        failCredential(): Update a credential as failed / invalid and cycle to
-        the next available key
+        failCredential(): Update a credential as failed / invalid and cycle to the next available key
     """
     def __init__(self) -> None:
         with open('config.yaml', 'r') as file:
@@ -70,21 +68,22 @@ class Credentials():
         
         self.__update_credential__()
 
-    def getCredential(self):
-        """
-        Returns the first valid credential with the highest rate-limit
-        """
-        print(json.dumps(self.__credentials, indent="  "))
-
-    def failCredential(self):
+    def failCredential(self, reason: str = ''):
         """
         This function updates an api key as invalid and will cycle to the next key. If there are no more keys
         available, it will throw a ValueError
         """
+        # Print an error message
+        print("API key has failed")
+        if reason != '': print("Reason: " + reason)
+        print("--- Credentail ---")
+        print(self)
+
         # Increment the current credential number and ensure it is valid
         self.__current_credential = self.__current_credential + 1
         if self.__current_credential < self.__number_of_credentials:
             self.__update_credential__()
+            print("New credential loaded\n")
         else:
             raise ValueError("No more valid API keys")
 
@@ -125,3 +124,6 @@ class Credentials():
         # Return the highest rate
         rates.sort(reverse=True)
         return rates[0]
+
+    def __str__(self) -> str:
+        return f"Provider: {self.provider}\nURL:      {self.url}\nAPI Key:  {self.api_key}\n"
