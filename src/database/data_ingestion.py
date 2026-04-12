@@ -149,8 +149,12 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
 
     print(f"[*] Checking stored transactions for swaps in block {block_number}...")
 
+
     # Get transaction hashes for this block from our local database
     tx_hashes = get_transactions_for_block(conn, block_number)
+
+    print(f"Expected Uniswap V2 swap topic: {UNISWAP_V2_SWAP_TOPIC}")
+    print(f"Stored tx count for block {block_number}: {len(tx_hashes)}")
 
     cursor = conn.cursor()
 
@@ -172,16 +176,12 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
             print(f"[!] Failed to fetch receipt for tx {tx_hash}: {e}")
             continue  # skip this transaction if it fails
 
-        print(f"    tx {tx_hash} has {len(receipt.logs)} logs")
-
         # Each receipt can contain multiple logs (events)
         for log in receipt.logs:
 
             # If the log has no topics, we cannot identify the event type
             if not log.topics:
                 continue
-
-            print(f"        topic0: {log.topics[0].hex()}")
 
             # topics[0] contains the event signature hash
             # We compare it to the Uniswap V2 Swap event hash
@@ -197,7 +197,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 # We decode them using eth_abi
                 decoded = decode(
                     ['uint256', 'uint256', 'uint256', 'uint256'],
-                    bytes.fromhex(log.data[2:])  # remove '0x' prefix
+                    bytes(log.data)
                 )
 
                 # Unpack decoded values
