@@ -144,6 +144,9 @@ def main():
     # Load the database
     conn = db.setup_database()
 
+
+    credentials, w3 = db.run_ingestion()
+
     # Check database for date range 
 
     # If not complete / missing, request data for date range

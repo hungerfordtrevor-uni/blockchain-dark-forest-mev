@@ -2,10 +2,39 @@ import sqlite3
 import os
 import time
 from web3 import Web3
+from web3.exceptions import Web3Exception
 from src.credentials.credentials import Credentials
 
 DB_NAME = "mev_data.db"
-credentials = Credentials()
+
+def build_web3(credentials: Credentials) -> Web3:
+    provider_url = f"{credentials.url}/{credentials.api_key}"
+    w3 = Web3(Web3.HTTPProvider(provider_url))
+
+    if not w3.is_connected():
+        raise ConnectionError(
+            f"Failed to connect to provider {credentials.provider} at {credentials.url}"
+        )
+
+    return w3
+
+def run_ingestion():
+    credentials = Credentials()
+    w3 = build_web3(credentials)
+
+def safe_get_block(w3: Web3, block_number: int, full_transactions: bool = True):
+    """
+    Safely fetch a block. Any Web3/provider errors will be raised
+    so they can be handled by the caller.
+    """
+    try:
+        return w3.eth.get_block(block_number, full_transactions=full_transactions)
+    except Web3Exception as e:
+        # Web3-level or provider-level failure
+        raise RuntimeError(f"Web3 error while fetching block {block_number}: {e}") from e
+    except Exception as e:
+        # Catch-all safeguard
+        raise RuntimeError(f"Unexpected error while fetching block {block_number}: {e}") from e
 
 def setup_database():
     # just dumping it locally so we don't hit API limits
@@ -89,7 +118,8 @@ def get_block_by_timestamp(w3, target_timestamp):
 def fetch_and_store_block(w3, conn, block_number):
     print(f"[*] Fetching block {block_number}...")
 
-    block = w3.eth.get_block(block_number, full_transactions=True)
+    #block = w3.eth.get_block(block_number, full_transactions=True) # changed to the below for SCRUM_66
+    block = safe_get_block(w3, block_number, full_transactions=True)
     cursor = conn.cursor()
 
     cursor.execute('''
@@ -112,3 +142,4 @@ def fetch_and_store_block(w3, conn, block_number):
     conn.commit()
     print(
         f"[+] Saved block {block.number} and {len(block.transactions[:10])} sample txs.")
+
