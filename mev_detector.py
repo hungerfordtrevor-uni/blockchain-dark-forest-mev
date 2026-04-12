@@ -84,7 +84,7 @@ def validate_args(args):
 
     # Month Validation
     if args.month:
-        parse_date(args.month, "%Y=%m")
+        parse_date(args.month, "%Y-%m")
 
     if args.month_from or args.month_to:
         if not (args.month_from and args.month_to):
