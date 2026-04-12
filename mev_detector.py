@@ -126,6 +126,10 @@ def main():
 
     if args.date_from:
         print(f"Date range: {args.date_from} → {args.date_to}")
+    elif args.month:
+        print(f"Month: {args.month}")
+    elif args.month_from:
+        print(f"Month range: {args.month_from} → {args.month_to}")
     else:
         print("⚠️ No date range specified (will default later?)")
 
