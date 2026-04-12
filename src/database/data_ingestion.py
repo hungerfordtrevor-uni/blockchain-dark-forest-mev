@@ -97,7 +97,9 @@ def fetch_and_store_block(w3, conn, block_number):
     ''', (block.number, block.timestamp, block.hash.hex()))
 
     # TODO: remove the [:10] slice later. just limiting it for testing right now so we don't blow up the db
-    for tx in block.transactions[:10]:
+    sample_txs = block.transactions[:10]
+
+    for tx in sample_txs:
 
         # normalize gas to gwei to make it readable
         gas_price = tx.get('gasPrice', 0) / 10**9
@@ -109,5 +111,4 @@ def fetch_and_store_block(w3, conn, block_number):
         ''', (tx.hash.hex(), block.number, tx['from'], tx['to'], tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0)))
 
     conn.commit()
-    print(
-        f"[+] Saved block {block.number} and {len(block.transactions[:10])} sample txs.")
+    print(f"[+] Saved block {block.number} and {len(sample_txs)} sample txs.")
