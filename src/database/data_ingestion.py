@@ -2,9 +2,10 @@ import sqlite3
 import os
 import time
 from web3 import Web3
+from src.credentials.credentials import Credentials
 
 DB_NAME = "mev_data.db"
-
+credentials = Credentials()
 
 def setup_database():
     # just dumping it locally so we don't hit API limits
