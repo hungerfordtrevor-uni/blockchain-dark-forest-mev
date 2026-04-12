@@ -25,6 +25,23 @@ def parse_args():
         help="End date for analysis (YYYY-MM-DD)",
     )
 
+    # Month-based shorthand options
+    parser.add_argument(
+        "--month",
+        type=str,
+        help="Single month to analyse (YYYY-MM)",
+    )
+    parser.add_argument(
+        "--month-from",
+        type=str,
+        help="Start month for analysis (YYYY-MM)",
+    )
+    parser.add_argument(
+        "--month-to",
+        type=str,
+        help="End month for analysis (YYYY-MM)",
+    )
+
     # Behaviour flags
     parser.add_argument(
         "--export-csv",
