@@ -82,7 +82,40 @@ def validate_args(args):
             print("❌ --date-from must be earlier than --date-to.")
             sys.exit(1)
 
+    # Month Validation
+    if args.month:
+        parse_date(args.month, "%Y=%m")
 
+    if args.month_from or args.month_to:
+        if not (args.month_from and args.month_to):
+            print("❌ Both --month-from and --month-to must be provided together.")
+            sys.exit(1)
+
+        start = parse_date(args.month_from, "%Y-%m")
+        end = parse_date(args.month_to, "%Y-%m")
+
+        if start > end:
+            print("❌ month-from must be earlier than --month-to.")
+            sys.exit(1)
+
+    # Mutually exclusive time selection modes
+    time_modes = sum(
+        bool(x)
+        for x in [
+            args.date_from,
+            args.month,
+            args.month_from,
+        ]
+    )
+
+    if time_modes > 1:
+        print(
+            "❌ Please specify only one time selection mode:\n"
+            "   - --date-from / --date-to\n"
+            "   - --month\n"
+            "   - --month-from / --month-to"
+        )
+        sys.exit(1)
 
 def main():
     args = parse_args()
