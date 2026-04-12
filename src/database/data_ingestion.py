@@ -112,3 +112,21 @@ def fetch_and_store_block(w3, conn, block_number):
 
     conn.commit()
     print(f"[+] Saved block {block.number} and {len(sample_txs)} sample txs.")
+
+def get_transactions_for_block(conn, block_number):
+    cursor = conn.cursor()
+
+    cursor.execute('''
+        SELECT tx_hash
+        FROM transactions
+        WHERE block_number = ?
+        ORDER BY tx_index ASC
+    ''', (block_number,))
+
+    rows = cursor.fetchall()
+    tx_hashes = [row[0] for row in rows]
+
+    if not tx_hashes:
+        print(f"[!] No stored transactions found for block {block_number}")
+
+    return tx_hashes
