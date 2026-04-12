@@ -1,5 +1,6 @@
 import yaml
 import json
+import requests
 
 class Credentials():
     """
@@ -43,11 +44,18 @@ class Credentials():
 
                 # Save the rate into the credential and ark it as valid
                 cred["rate-per-second"] = rate_per_second
+
+                # Test API key connection ---
+                if not self.__test_connection__(cred):
+                    cred["is-valid"] = False
+                    continue
+
+                # If API test passes, mark as valid
                 cred["is-valid"] = True
 
             except Exception as e:
                 # Print out a warning message about the credential that failed and why
-                print(f"Credential failed!\nProvider: {cred["provider"]}\nURL: {cred["url"]}\n error: {e}")
+                print(f"Credential failed!\nProvider: {cred['provider']}\nURL: {cred['url']}\n error: {e}")
                 cred["is-valid"] = False
                 continue
 
@@ -55,7 +63,7 @@ class Credentials():
         self.__credentials = [cred for cred in self.__credentials if cred["is-valid"]]
         number_of_credentials = len(self.__credentials)
 
-        # Throw error if there a no valid credentials
+        # Throw error if there are no valid credentials
         if number_of_credentials == 0:
             raise ValueError("There are no valid credentials to use")
 
@@ -76,7 +84,7 @@ class Credentials():
         # Print an error message
         print("API key has failed")
         if reason != '': print("Reason: " + reason)
-        print("--- Credentail ---")
+        print("--- Credential ---")
         print(self)
 
         # Increment the current credential number and ensure it is valid
@@ -124,6 +132,57 @@ class Credentials():
         # Return the highest rate
         rates.sort(reverse=True)
         return rates[0]
+
+    import requests
+
+    def __test_connection__(self, cred: dict) -> bool:
+        """
+        Test whether an API credential is valid by making a simple Ethereum RPC call.
+
+        Returns:
+            True  -> API key is valid and endpoint is working
+            False -> API key or endpoint failed
+        """
+
+        # Build a lightweight JSON-RPC request.
+        # eth_blockNumber is used because it is fast, cheap, and always available.
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "eth_blockNumber",
+            "params": [],
+            "id": 1
+        }
+
+        try:
+            # Send POST request to the provider (e.g. Alchemy/Infura)
+            # timeout prevents the program from hanging indefinitely
+            response = requests.post(cred["url"], json=payload, timeout=5)
+
+            # Check for HTTP-level errors (e.g. 401, 403, 500)
+            if response.status_code != 200:
+                raise Exception(f"HTTP {response.status_code}")
+
+            # Parse JSON response from the node
+            data = response.json()
+
+            # Check for JSON-RPC errors (even if HTTP status was 200)
+            # This can indicate invalid API key, rate limiting, etc.
+            if "error" in data:
+                raise Exception(data["error"].get("message", "RPC error"))
+
+            # Ensure the response contains a valid result field
+            # Missing result usually means something went wrong
+            if "result" not in data:
+                raise Exception("No result returned")
+
+            # If all checks pass, the credential is valid
+            return True
+
+        except Exception as e:
+            # Catch any failure (network issues, invalid key, bad response, etc.)
+            # Print reason for debugging/logging purposes
+            print(f"Credential failed validation: {e}")
+            return False
 
     def __str__(self) -> str:
         return f"Provider: {self.provider}\nURL:      {self.url}\nAPI Key:  {self.api_key}\n"
