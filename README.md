@@ -1,5 +1,13 @@
 # Blockchain Dark Forest – MEV Analysis
 
+## Important instructions
+
+Upon cloning this repository, ensure you run the below command to ensure the config file is not tracked. This is to prevent any accidental publishing of api keys to the repository
+
+`git update-index --skip-worktree config.yaml`
+
+---
+
 ## Overview
 
 This project explores Miner Extractable Value (MEV) in blockchain environments.  

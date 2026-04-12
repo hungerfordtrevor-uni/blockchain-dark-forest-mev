@@ -1,0 +1,41 @@
+---
+# Ensure you have executed the below before making any changes to this file. 
+#
+# git update-index --skip-worktree config.yaml
+
+# Create your api key as a credential and ensure that you set the correct
+# rate limit for your key. At least one of the below rate limits must be
+# set
+# - requests-per-second
+# - requests-per-minute
+# - requests-per-hour
+# - requests-per-day
+# - requests-per-month
+#
+# The slowest API rate will be selected to take precedence. i.e Etherscan
+# free tier allows 3 calls per second, up to 100,000 per day (1.15 / second). 
+# The 100,000 per month will be selected as the rate as this API can then 
+# safely run 24/7 without risk of exceeding the API limit 
+
+credentials:
+  # Alchemy api key
+  - provider: Alchemy
+    api-key: foo
+    url: bar
+    rate-limit:
+      requests-per-second: 3
+
+  # Infura / Metamask api keys
+  - provider: Infura
+    api-key: foo
+    url: bar
+    rate-limit:
+      requests-per-day: 100000
+
+  # Etherscan api keys
+  - provider: Etherscan
+    api-key: foo
+    url: bar
+    rate-limit:
+      requests-per-second: 3
+      requests-per-month: 100000

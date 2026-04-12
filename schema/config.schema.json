@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "API Credentials Config for MEV detector",
+  "type": "object",
+  "required": ["credentials"],
+  "additionalProperties": false,
+  "properties": {
+    "credentials": {
+      "type": "array",
+      "description": "List of API endpoint credentials and associated rate limits. This must be an allowed provider for the mev tool to correctly work",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Name of the API provider",
+            "enum": ["Alchemy", "Infura", "Etherscan"]
+          },
+          "api-key": {
+            "type": "string",
+            "description": "Secret API Key"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Base URL for the API. If the API key is a part of this uri, remove it."
+          },
+          "rate-limit": {
+            "type": "object",
+            "properties": {
+              "requests-per-second": { "type": "integer", "minimum": 0 },
+              "requests-per-minute": { "type": "integer", "minimum": 0 },
+              "requests-per-hour": { "type": "integer", "minimum": 0 },
+              "requests-per-day": { "type": "integer", "minimum": 0 },
+              "requests-per-month": { "type": "integer", "minimum": 0 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": ["provider", "api-key", "url"]
+      }
+    }
+  }
+}
