@@ -145,7 +145,7 @@ def main():
     # Load the database
     conn = db.setup_database()
 
-    ## TEMP TEST CODE FOR SCRUM-76
+    ## TEMP TEST CODE FOR SCRUM-76 - hashed out for now
     #from web3 import Web3
     #w3 = Web3(Web3.HTTPProvider("https://eth-sepolia.g.alchemy.com/v2/{hidden}"))
     #if not w3.is_connected():
