@@ -2,8 +2,10 @@
 
 import argparse
 import sys
-from datetime import datetime
+import dateutil as du
 import src.database as db
+import src.parsers as parse
+from src.parsers.date_parsers import is_date_valid, parse_date
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -57,89 +59,96 @@ def parse_args():
     return parser.parse_args()
 
 
-def validate_args(args):
+def validate_args(args) -> str:
     """
     Validates argument combinations and formats.
-    Exits with error message on invalid input.
+    Print error message on invalid input.
+    Exit if no valid dates passed in.
     """
-    def parse_date(value, fmt):
-        try:
-            return datetime.strptime(value, fmt)
-        except ValueError:
-            print(f"❌ Invalid date format: {value} (expected {fmt})")
-            sys.exit(1)
+
+    # Check if a valid date range was passed in. Only exit if no valid dates were included.
+    # If multiple were included, use the most precise. Date_from > month_from > month
+    valid_dates = ""
 
     # Full date range
     if args.date_from or args.date_to:
-        if not (args.date_from and args.date_to):
-            print("❌ Both --date-from and --date-to must be provided together.")
-            sys.exit(1)
+        # Ensure both dates are supplied and both are valid
+        if not (args.date_from and args.date_to) or not (parse.is_date_valid(args.date_from, "%Y-%m-%d") and parse.is_date_valid(args.date_to, "%Y-%m-%d")):
+            print("❌ Both --date-from and --date-to must be provided together and must be valid in the format YYYY-MM-DD.")
+        else:
+            start = parse.parse_date(args.date_from, "%Y-%m-%d")
+            end = parse.parse_date(args.date_to, "%Y-%m-%d")
 
-        start = parse_date(args.date_from, "%Y-%m-%d")
-        end = parse_date(args.date_to, "%Y-%m-%d")
+            if start > end:
+                print("❌ --date-from must be earlier than --date-to.")
+            else:
+                valid_dates = "date_from"
 
-        if start > end:
-            print("❌ --date-from must be earlier than --date-to.")
-            sys.exit(1)
+    # Month range
+    if (args.month_from or args.month_to) and valid_dates == "":
+        # Ensure both dates are supplied and both are valid
+        if not (args.month_from and args.month_to) or not (parse.is_date_valid(args.month_from, "%Y-%m") and parse.is_date_valid(args.month_to, "%Y-%m")):
+            print("❌ Both --month-from and --month-to must be provided together and must be valid in the format YYYY-MM.")
+        else:
+            start = parse.parse_date(args.month_from, "%Y-%m")
+            end = parse.parse_date(args.month_to, "%Y-%m")
+
+            if start > end:
+                print("❌ --month-from must be earlier than --month-to.")
+            else:
+                valid_dates = "month_from"
 
     # Month Validation
-    if args.month:
-        parse_date(args.month, "%Y-%m")
+    if args.month and valid_dates == "":
+        if not parse.is_date_valid(args.month, "%Y-%m"):
+            print("❌ --month must be in a valid format YYYY-MM.")
+        else:
+            valid_dates = "month"
 
-    if args.month_from or args.month_to:
-        if not (args.month_from and args.month_to):
-            print("❌ Both --month-from and --month-to must be provided together.")
-            sys.exit(1)
-
-        start = parse_date(args.month_from, "%Y-%m")
-        end = parse_date(args.month_to, "%Y-%m")
-
-        if start > end:
-            print("❌ month-from must be earlier than --month-to.")
-            sys.exit(1)
-
-    # Mutually exclusive time selection modes
-    time_modes = sum(
-        bool(x)
-        for x in [
-            args.date_from,
-            args.month,
-            args.month_from,
-        ]
-    )
-
-    if time_modes > 1:
+    if valid_dates == "":
         print(
-            "❌ Please specify only one time selection mode:\n"
+            "❌ Please specify at least one valid time selection mode:\n"
             "   - --date-from / --date-to\n"
             "   - --month\n"
             "   - --month-from / --month-to"
         )
         sys.exit(1)
 
+    return valid_dates
+
 def main():
     args = parse_args()
-    validate_args(args)
+    datetype = validate_args(args)
 
     # Sprint 1 behaviour: just echo configuration
     print("\n=== MEV Detector Configuration ===")
 
-    if args.date_from:
-        print(f"Date range: {args.date_from} → {args.date_to}")
-    elif args.month:
-        print(f"Month: {args.month}")
-    elif args.month_from:
-        print(f"Month range: {args.month_from} → {args.month_to}")
-    else:
-        print("⚠️ No date range specified (will default later?)")
+    # Initialize variables.
+    start_date = 0
+    end_date = 0
+
+    match datetype:
+        case "date_from":
+            print(f"Date range: {args.date_from} → {args.date_to}")
+            start_date = parse_date(args.date_from, "%Y-%m-%d")
+            end_date = parse_date(args.date_to, "%Y-%m-%d") 
+        case "month_from":
+            print(f"Month range: {args.month_from} → {args.month_to}")
+            start_date = parse_date(args.month_from, "%Y-%m")
+            end_date = parse_date(args.month_to, "%Y-%m") 
+        case "month":
+            print(f"Month: {args.month}")
+            start_date = parse_date(args.month, "%Y-%m")
+            end_date = start_date+du.relativedelta.relativedelta(months=+1)
+    
+    print(f"Start date: {start_date}")
+    print(f"End date: {end_date}")
 
     print(f"Export CSV: {'Yes' if args.export_csv else 'No'}")
     print(f"Refresh data: {'Yes' if args.refresh_data else 'No'}")
 
     print("\n[ :) ] CLI arguments parsed successfully.")
     print("[ :| ] Data extraction and analysis will be triggered in later sprints.\n")
-
-    # Parse the input dates
 
     # Load the database
     conn = db.setup_database()
