@@ -147,7 +147,7 @@ def main():
 
     ## TEMP TEST CODE FOR SCRUM-76
     #from web3 import Web3
-    #w3 = Web3(Web3.HTTPProvider("https://eth-sepolia.g.alchemy.com/v2/H_ZL1r2vH6hT6Fs6MMlXy"))
+    #w3 = Web3(Web3.HTTPProvider("https://eth-sepolia.g.alchemy.com/v2/{hidden}"))
     #if not w3.is_connected():
     #    print("[!] Failed to connect to Web3")
     #    return
