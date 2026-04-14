@@ -64,27 +64,6 @@ def setup_database():
     conn.commit()
     return conn
 
-
-def get_block_by_timestamp(w3, target_timestamp):
-    # Tim's binary search idea to save API calls
-    print(f"[*] Running binary search for timestamp {target_timestamp}...")
-    low = 0
-    high = w3.eth.get_block_number()
-
-    while low <= high:
-        mid = (low + high) // 2
-        block = w3.eth.get_block(mid)
-
-        if block.timestamp == target_timestamp:
-            return mid
-        elif block.timestamp < target_timestamp:
-            low = mid + 1
-        else:
-            high = mid - 1
-
-    return low
-
-
 def fetch_and_store_block(w3, conn, block_number):
     print(f"[*] Fetching block {block_number}...")
 
