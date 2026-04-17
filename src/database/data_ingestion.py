@@ -72,3 +72,40 @@ class MEVDatabase:
 
         conn.commit()
         return conn
+    # ==========================================
+    # C - CREATE (Inserts for Trevor's Scraper)
+    # ==========================================
+
+    def insert_block(self, block_number: int, block_timestamp: int, block_hash: str):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO blocks (block_number, block_timestamp, block_hash)
+            VALUES (?, ?, ?)
+        ''', (block_number, block_timestamp, block_hash))
+        self.conn.commit()
+
+    def insert_transaction(self, tx_hash: str, block_number: int, from_address: str,
+                           to_address: str, gas_used: int, gas_price_gwei: float, tx_index: int):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO transactions (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index))
+        self.conn.commit()
+
+    def insert_swap(self, tx_hash: str, pair_address: str, sender: str, token0: str,
+                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT INTO uniswap_swaps (tx_hash, pair_address, sender, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (tx_hash, pair_address, sender, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier))
+        self.conn.commit()
+
+    def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO pools (pool_address, protocol, token0, token1, fee_tier)
+            VALUES (?, ?, ?, ?, ?)
+        ''', (pool_address, protocol, token0, token1, fee_tier))
+        self.conn.commit()
