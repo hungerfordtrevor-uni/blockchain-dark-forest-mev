@@ -109,3 +109,62 @@ class MEVDatabase:
             VALUES (?, ?, ?, ?, ?)
         ''', (pool_address, protocol, token0, token1, fee_tier))
         self.conn.commit()
+
+        # ==========================================
+    # R - READ (Data extractors requested by Tim)
+    # ==========================================
+
+    def get_distinct_blocks_in_range(self, start_timestamp: int, end_timestamp: int):
+        """Returns a list of distinct block numbers between two UNIX timestamps."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT DISTINCT block_number, block_timestamp 
+            FROM blocks 
+            WHERE block_timestamp >= ? AND block_timestamp <= ?
+            ORDER BY block_number ASC
+        ''', (start_timestamp, end_timestamp))
+        return cursor.fetchall()
+
+    def get_transactions_in_range(self, start_timestamp: int, end_timestamp: int):
+        """Returns all transactions that occurred between two UNIX timestamps."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT t.* FROM transactions t
+            JOIN blocks b ON t.block_number = b.block_number
+            WHERE b.block_timestamp >= ? AND b.block_timestamp <= ?
+        ''', (start_timestamp, end_timestamp))
+        return cursor.fetchall()
+
+    # ==========================================
+    # U - UPDATE
+    # ==========================================
+
+    def update_pool_fee(self, pool_address: str, new_fee_tier: str):
+        """Basic update function as requested."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            UPDATE pools 
+            SET fee_tier = ? 
+            WHERE pool_address = ?
+        ''', (new_fee_tier, pool_address))
+        self.conn.commit()
+
+    # ==========================================
+    # D - DELETE
+    # ==========================================
+
+    def delete_data_in_range(self, start_timestamp: int, end_timestamp: int):
+        """
+        Deletes blocks within a specific time range. 
+        Because PRAGMA foreign_keys = ON and ON DELETE CASCADE are set, 
+        this will automatically delete all associated transactions and swaps.
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            DELETE FROM blocks 
+            WHERE block_timestamp >= ? AND block_timestamp <= ?
+        ''', (start_timestamp, end_timestamp))
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
