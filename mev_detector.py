@@ -4,7 +4,6 @@ import argparse
 import sys
 import dateutil as du
 import src.database as db
-from web3 import Web3
 import src.parsers as parse
 from src.parsers.date_parsers import is_date_valid, parse_date
 
@@ -154,22 +153,59 @@ def main():
     # Load the database
     conn = db.setup_database()
 
-    ## TEMP TEST CODE FOR SCRUM-76 - hashed out for now
-    #from web3 import Web3
-    #w3 = Web3(Web3.HTTPProvider("https://eth-sepolia.g.alchemy.com/v2/{use actual token here to test}}"))
-    #if not w3.is_connected():
-    #    print("[!] Failed to connect to Web3")
-    #    return
-    #latest_block = w3.eth.block_number
-    #print(f"Latest block: {latest_block}")
-    ##test_block = latest_block
-    #test_block = 10642737
-    #print(f"[*] Running temporary test on block {test_block}")
-    #db.fetch_and_store_block(w3, conn, test_block)
-    #db.fetch_and_store_swaps_for_block(w3, conn, test_block)
-    #conn.close()
+    # Load the database
+    conn = db.setup_database()
 
-    # Check database for date range 
+    # A known block with a swap is test_block = 10642737, if needed
+
+    from web3 import Web3
+    from src.credentials import Credentials
+
+    try:
+        creds = Credentials()
+    except Exception as e:
+        print(f"[!] Failed to load credentials: {e}")
+        conn.close()
+        return
+
+    print(f"[*] Using provider: {creds.provider}")
+
+    w3 = Web3(Web3.HTTPProvider(creds.url))
+
+    if not w3.is_connected():
+        print("[!] Failed to connect to Web3")
+        conn.close()
+        return
+
+    latest_block = w3.eth.block_number
+    print(f"Latest block: {latest_block}")
+
+    # Convert the chosen dates into Unix timestamps
+    start_timestamp = int(start_date.timestamp())
+    end_timestamp = int(end_date.timestamp())
+
+    print(f"[*] Finding block range for {start_date} to {end_date}...")
+
+    start_block = db.get_block_by_timestamp(w3, start_timestamp)
+    end_block = db.get_block_by_timestamp(w3, end_timestamp)
+
+    print(f"[*] Start block: {start_block}")
+    print(f"[*] End block:   {end_block}")
+
+    if start_block > end_block:
+        print("[!] Start block is after end block. Nothing to process.")
+        conn.close()
+        return
+
+    for block_number in range(start_block, end_block + 1):
+        print(f"[*] Processing block {block_number}...")
+        db.fetch_and_store_block(w3, conn, block_number)
+        db.fetch_and_store_swaps_for_block(w3, conn, block_number)
+
+    conn.close()
+    print("[+] Finished processing requested date range.")
+
+    # Check database for date range
 
     # If not complete / missing, request data for date range
 
