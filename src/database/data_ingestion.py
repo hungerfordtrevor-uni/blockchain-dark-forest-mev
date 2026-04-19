@@ -217,6 +217,10 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
 
             print(f"[+] Found swap log in tx {tx_hash}")
 
+            if len(log.topics) < 3:
+                print(f"[!] Swap log in tx {tx_hash} did not have enough topics")
+                continue
+
             # If we reach here, we have found a swap log
             try:
                 # The log.data field contains encoded values:
@@ -241,6 +245,11 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 # Work out which token came in and which went out
                 token_in = token0 if amount0_in > 0 else token1
                 token_out = token0 if amount0_out > 0 else token1
+
+                # topics[1] contains the indexed 'sender' address, but it is stored as a 32-byte (64 hex chars) value.
+                # Ethereum addresses are only the last 20 bytes (40 hex chars), so we take the last 40 characters.
+                # Then we prepend '0x' and convert to a checksum address for consistency.
+                sender = Web3.to_checksum_address('0x' + log.topics[1].hex()[-40:])
 
                 # Insert the swap into the database
                 # Many fields are left as None for now (future improvements)
@@ -267,7 +276,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                     tx_hash,
                     log.logIndex,
                     log.address,
-                    None,
+                    sender,
                     token0,
                     token1,
                     token_in,
