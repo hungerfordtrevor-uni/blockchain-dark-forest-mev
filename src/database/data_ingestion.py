@@ -9,7 +9,32 @@ from eth_abi import decode
 # Later, we compare this against log.topics[0] to detect swap events.
 UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
 
+UNISWAP_V2_PAIR_ABI = [
+    {
+        "constant": True,
+        "inputs": [],
+        "name": "token0",
+        "outputs": [{"name": "", "type": "address"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "constant": True,
+        "inputs": [],
+        "name": "token1",
+        "outputs": [{"name": "", "type": "address"}],
+        "stateMutability": "view",
+        "type": "function"
+    }
+]
+
 DB_NAME = "mev_data.db"
+
+def get_pair_tokens(w3, pair_address):
+    pair_contract = w3.eth.contract(address=pair_address, abi=UNISWAP_V2_PAIR_ABI)
+    token0 = pair_contract.functions.token0().call()
+    token1 = pair_contract.functions.token1().call()
+    return token0, token1
 
 def setup_database():
     # just dumping it locally so we don't hit API limits
@@ -42,12 +67,18 @@ def setup_database():
         CREATE TABLE IF NOT EXISTS uniswap_swaps (
             swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
             tx_hash TEXT,
+            log_index INTEGER,
             pair_address TEXT,
             sender TEXT,
+            to_address TEXT,
             token0 TEXT,
             token1 TEXT,
             token_in TEXT,
             token_out TEXT,
+            amount0_in TEXT,
+            amount1_in TEXT,
+            amount0_out TEXT,
+            amount1_out TEXT,
             amount_in TEXT,
             amount_out TEXT,
             fee_tier TEXT,
@@ -187,6 +218,10 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
 
             print(f"[+] Found swap log in tx {tx_hash}")
 
+            if len(log.topics) < 3:
+                print(f"[!] Swap log in tx {tx_hash} did not have enough topics")
+                continue
+
             # If we reach here, we have found a swap log
             try:
                 # The log.data field contains encoded values:
@@ -205,33 +240,61 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 amount_in = amount0_in if amount0_in > 0 else amount1_in
                 amount_out = amount0_out if amount0_out > 0 else amount1_out
 
+                # Get token addresses from pair contract
+                token0, token1 = get_pair_tokens(w3, log.address)
+
+                # Work out which token came in and which went out
+                token_in = token0 if amount0_in > 0 else token1
+                token_out = token0 if amount0_out > 0 else token1
+
+                # topics[1] contains the indexed 'sender' address, but it is stored as a 32-byte (64 hex chars) value.
+                # Ethereum addresses are only the last 20 bytes (40 hex chars), so we take the last 40 characters.
+                # Then we prepend '0x' and convert to a checksum address for consistency.
+                sender = Web3.to_checksum_address('0x' + log.topics[1].hex()[-40:])
+
+                # topics[2] contains the indexed 'to' address, encoded as a 32-byte value.
+                # Ethereum addresses are the last 20 bytes, so we take the last 40 hex characters.
+                to_address = Web3.to_checksum_address('0x' + log.topics[2].hex()[-40:])
+
                 # Insert the swap into the database
                 # Many fields are left as None for now (future improvements)
                 cursor.execute('''
                     INSERT OR IGNORE INTO uniswap_swaps (
                         tx_hash,
+                        log_index,
                         pair_address,
                         sender,
+                        to_address,
                         token0,
                         token1,
                         token_in,
                         token_out,
+                        amount0_in,
+                        amount1_in,
+                        amount0_out,
+                        amount1_out,
                         amount_in,
                         amount_out,
                         fee_tier
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
-                    tx_hash,           # transaction hash
-                    log.address,       # address of the Uniswap pair contract
-                    None,              # sender (not decoded yet)
-                    None,              # token0 (requires contract call)
-                    None,              # token1 (requires contract call)
-                    None,              # token_in (not resolved yet)
-                    None,              # token_out (not resolved yet)
-                    str(amount_in),    # store as string to avoid overflow issues
+                    tx_hash,
+                    log.logIndex,
+                    log.address,
+                    sender,
+                    to_address,
+                    token0,
+                    token1,
+                    token_in,
+                    token_out,
+                    str(amount0_in),
+                    str(amount1_in),
+                    str(amount0_out),
+                    str(amount1_out),
+                    str(amount_in),
                     str(amount_out),
-                    'v2'               # label this as Uniswap V2
+                    'v2'
                 ))
 
                 swaps_found += 1  # increment counter
