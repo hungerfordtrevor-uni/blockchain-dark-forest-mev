@@ -48,6 +48,10 @@ def setup_database():
             token1 TEXT,
             token_in TEXT,
             token_out TEXT,
+            amount0_in TEXT,
+            amount1_in TEXT,
+            amount0_out TEXT,
+            amount1_out TEXT,
             amount_in TEXT,
             amount_out TEXT,
             fee_tier TEXT,
@@ -216,22 +220,30 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                         token1,
                         token_in,
                         token_out,
+                        amount0_in,
+                        amount1_in,
+                        amount0_out,
+                        amount1_out,
                         amount_in,
                         amount_out,
                         fee_tier
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
-                    tx_hash,           # transaction hash
-                    log.address,       # address of the Uniswap pair contract
-                    None,              # sender (not decoded yet)
-                    None,              # token0 (requires contract call)
-                    None,              # token1 (requires contract call)
-                    None,              # token_in (not resolved yet)
-                    None,              # token_out (not resolved yet)
-                    str(amount_in),    # store as string to avoid overflow issues
+                    tx_hash,
+                    log.address,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    str(amount0_in),
+                    str(amount1_in),
+                    str(amount0_out),
+                    str(amount1_out),
+                    str(amount_in),
                     str(amount_out),
-                    'v2'               # label this as Uniswap V2
+                    'v2'
                 ))
 
                 swaps_found += 1  # increment counter
