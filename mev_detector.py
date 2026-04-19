@@ -4,6 +4,7 @@ import argparse
 import sys
 import dateutil as du
 import src.database as db
+from web3 import Web3
 import src.parsers as parse
 from src.parsers.date_parsers import is_date_valid, parse_date
 
@@ -152,6 +153,21 @@ def main():
 
     # Load the database
     conn = db.setup_database()
+
+    ## TEMP TEST CODE FOR SCRUM-76 - hashed out for now
+    #from web3 import Web3
+    #w3 = Web3(Web3.HTTPProvider("https://eth-sepolia.g.alchemy.com/v2/{use actual token here to test}}"))
+    #if not w3.is_connected():
+    #    print("[!] Failed to connect to Web3")
+    #    return
+    #latest_block = w3.eth.block_number
+    #print(f"Latest block: {latest_block}")
+    ##test_block = latest_block
+    #test_block = 10642737
+    #print(f"[*] Running temporary test on block {test_block}")
+    #db.fetch_and_store_block(w3, conn, test_block)
+    #db.fetch_and_store_swaps_for_block(w3, conn, test_block)
+    #conn.close()
 
     # Check database for date range 
 

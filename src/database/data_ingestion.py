@@ -2,9 +2,14 @@ import sqlite3
 import os
 import time
 from web3 import Web3
+from eth_abi import decode
+
+# This is the unique identifier (hash) for the Uniswap V2 Swap event.
+# We generate it by hashing the event signature.
+# Later, we compare this against log.topics[0] to detect swap events.
+UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
 
 DB_NAME = "mev_data.db"
-
 
 def setup_database():
     # just dumping it locally so we don't hit API limits
@@ -97,7 +102,9 @@ def fetch_and_store_block(w3, conn, block_number):
     ''', (block.number, block.timestamp, block.hash.hex()))
 
     # TODO: remove the [:10] slice later. just limiting it for testing right now so we don't blow up the db
-    for tx in block.transactions[:10]:
+    sample_txs = block.transactions[:50]
+
+    for tx in sample_txs:
 
         # normalize gas to gwei to make it readable
         gas_price = tx.get('gasPrice', 0) / 10**9
@@ -109,5 +116,132 @@ def fetch_and_store_block(w3, conn, block_number):
         ''', (tx.hash.hex(), block.number, tx['from'], tx['to'], tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0)))
 
     conn.commit()
-    print(
-        f"[+] Saved block {block.number} and {len(block.transactions[:10])} sample txs.")
+    print(f"[+] Saved block {block.number} and {len(sample_txs)} sample txs.")
+
+def get_transactions_for_block(conn, block_number):
+    cursor = conn.cursor()
+
+    cursor.execute('''
+        SELECT tx_hash
+        FROM transactions
+        WHERE block_number = ?
+        ORDER BY tx_index ASC
+    ''', (block_number,))
+
+    rows = cursor.fetchall()
+    tx_hashes = [row[0] for row in rows]
+
+    if not tx_hashes:
+        print(f"[!] No stored transactions found for block {block_number}")
+
+    return tx_hashes
+
+def fetch_and_store_swaps_for_block(w3, conn, block_number):
+    """
+    For a given block:
+    - Get all stored transactions from the database
+    - Fetch each transaction's receipt from the blockchain
+    - Inspect logs to find Uniswap V2 swap events
+    - Decode swap values and store them in the database
+    """
+    print(f"[*] Checking stored transactions for swaps in block {block_number}...")
+
+    # Get transaction hashes for this block from our local database
+    tx_hashes = get_transactions_for_block(conn, block_number)
+
+    print(f"Expected Uniswap V2 swap topic: {UNISWAP_V2_SWAP_TOPIC}")
+    print(f"Stored tx count for block {block_number}: {len(tx_hashes)}")
+
+    cursor = conn.cursor()
+
+    # If no transactions are found, exit early
+    if not tx_hashes:
+        print(f"[!] No stored transactions found for block {block_number}")
+        return
+
+    swaps_found = 0  # counter for how many swaps we detect
+
+    # Loop through each transaction in the block
+    for tx_hash in tx_hashes:
+
+        # Fetch the transaction receipt from the blockchain
+        # The receipt contains logs (events emitted by smart contracts)
+        # print(f"[*] Checking for recipts in transaction {tx_hash}...")
+        try:
+            receipt = w3.eth.get_transaction_receipt(tx_hash)
+        except Exception as e:
+            print(f"[!] Failed to fetch receipt for tx {tx_hash}: {e}")
+            continue  # skip this transaction if it fails
+
+        # Each receipt can contain multiple logs (events)
+        for log in receipt.logs:
+
+            # If the log has no topics, we cannot identify the event type
+            if not log.topics:
+                continue
+
+            # topics[0] contains the event signature hash
+            # We compare it to the Uniswap V2 Swap event hash
+            if log.topics[0].hex() != UNISWAP_V2_SWAP_TOPIC:
+                continue  # not a swap event, skip
+
+            print(f"[+] Found swap log in tx {tx_hash}")
+
+            # If we reach here, we have found a swap log
+            try:
+                # The log.data field contains encoded values:
+                # amount0In, amount1In, amount0Out, amount1Out
+                # We decode them using eth_abi
+                decoded = decode(
+                    ['uint256', 'uint256', 'uint256', 'uint256'],
+                    bytes(log.data)
+                )
+
+                # Unpack decoded values
+                amount0_in, amount1_in, amount0_out, amount1_out = decoded
+
+                # Determine actual input/output amounts
+                # Only one of the "in" values will be non-zero
+                amount_in = amount0_in if amount0_in > 0 else amount1_in
+                amount_out = amount0_out if amount0_out > 0 else amount1_out
+
+                # Insert the swap into the database
+                # Many fields are left as None for now (future improvements)
+                cursor.execute('''
+                    INSERT OR IGNORE INTO uniswap_swaps (
+                        tx_hash,
+                        pair_address,
+                        sender,
+                        token0,
+                        token1,
+                        token_in,
+                        token_out,
+                        amount_in,
+                        amount_out,
+                        fee_tier
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (
+                    tx_hash,           # transaction hash
+                    log.address,       # address of the Uniswap pair contract
+                    None,              # sender (not decoded yet)
+                    None,              # token0 (requires contract call)
+                    None,              # token1 (requires contract call)
+                    None,              # token_in (not resolved yet)
+                    None,              # token_out (not resolved yet)
+                    str(amount_in),    # store as string to avoid overflow issues
+                    str(amount_out),
+                    'v2'               # label this as Uniswap V2
+                ))
+
+                swaps_found += 1  # increment counter
+
+            except Exception as e:
+                # If decoding fails, log it and continue
+                print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
+                continue
+
+    # Commit all inserts to the database
+    conn.commit()
+
+    print(f"[+] Finished swap scan for block {block_number}. Swaps found: {swaps_found}")
