@@ -7,9 +7,7 @@ from eth_abi import decode
 # This is the unique identifier (hash) for the Uniswap V2 Swap event.
 # We generate it by hashing the event signature.
 # Later, we compare this against log.topics[0] to detect swap events.
-UNISWAP_V2_SWAP_TOPIC = Web3.keccak(
-    text="Swap(address,uint256,uint256,uint256,uint256,address)"
-).hex()
+UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
 
 DB_NAME = "mev_data.db"
 
@@ -146,9 +144,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
     - Inspect logs to find Uniswap V2 swap events
     - Decode swap values and store them in the database
     """
-
     print(f"[*] Checking stored transactions for swaps in block {block_number}...")
-
 
     # Get transaction hashes for this block from our local database
     tx_hashes = get_transactions_for_block(conn, block_number)
@@ -170,6 +166,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
 
         # Fetch the transaction receipt from the blockchain
         # The receipt contains logs (events emitted by smart contracts)
+        # print(f"[*] Checking for recipts in transaction {tx_hash}...")
         try:
             receipt = w3.eth.get_transaction_receipt(tx_hash)
         except Exception as e:
