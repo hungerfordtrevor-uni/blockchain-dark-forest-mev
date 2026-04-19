@@ -197,10 +197,7 @@ def main():
         conn.close()
         return
 
-    for block_number in range(start_block, end_block + 1):
-        print(f"[*] Processing block {block_number}...")
-        db.fetch_and_store_block(w3, conn, block_number)
-        db.fetch_and_store_swaps_for_block(w3, conn, block_number)
+    db.process_block_range(w3, conn, start_block, end_block)
 
     conn.close()
     print("[+] Finished processing requested date range.")
