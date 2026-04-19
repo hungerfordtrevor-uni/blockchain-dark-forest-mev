@@ -42,6 +42,7 @@ def setup_database():
         CREATE TABLE IF NOT EXISTS uniswap_swaps (
             swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
             tx_hash TEXT,
+            log_index INTEGER,
             pair_address TEXT,
             sender TEXT,
             token0 TEXT,
@@ -214,6 +215,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 cursor.execute('''
                     INSERT OR IGNORE INTO uniswap_swaps (
                         tx_hash,
+                        log_index,
                         pair_address,
                         sender,
                         token0,
@@ -228,9 +230,10 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                         amount_out,
                         fee_tier
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     tx_hash,
+                    log.logIndex,
                     log.address,
                     None,
                     None,
