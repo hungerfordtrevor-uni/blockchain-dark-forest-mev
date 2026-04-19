@@ -235,7 +235,12 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 amount_in = amount0_in if amount0_in > 0 else amount1_in
                 amount_out = amount0_out if amount0_out > 0 else amount1_out
 
+                # Get token addresses from pair contract
                 token0, token1 = get_pair_tokens(w3, log.address)
+
+                # Work out which token came in and which went out
+                token_in = token0 if amount0_in > 0 else token1
+                token_out = token0 if amount0_out > 0 else token1
 
                 # Insert the swap into the database
                 # Many fields are left as None for now (future improvements)
@@ -265,8 +270,8 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                     None,
                     token0,
                     token1,
-                    None,
-                    None,
+                    token_in,
+                    token_out,
                     str(amount0_in),
                     str(amount1_in),
                     str(amount0_out),
