@@ -9,7 +9,32 @@ from eth_abi import decode
 # Later, we compare this against log.topics[0] to detect swap events.
 UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
 
+UNISWAP_V2_PAIR_ABI = [
+    {
+        "constant": True,
+        "inputs": [],
+        "name": "token0",
+        "outputs": [{"name": "", "type": "address"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "constant": True,
+        "inputs": [],
+        "name": "token1",
+        "outputs": [{"name": "", "type": "address"}],
+        "stateMutability": "view",
+        "type": "function"
+    }
+]
+
 DB_NAME = "mev_data.db"
+
+def get_pair_tokens(w3, pair_address):
+    pair_contract = w3.eth.contract(address=pair_address, abi=UNISWAP_V2_PAIR_ABI)
+    token0 = pair_contract.functions.token0().call()
+    token1 = pair_contract.functions.token1().call()
+    return token0, token1
 
 def setup_database():
     # just dumping it locally so we don't hit API limits
@@ -210,6 +235,8 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 amount_in = amount0_in if amount0_in > 0 else amount1_in
                 amount_out = amount0_out if amount0_out > 0 else amount1_out
 
+                token0, token1 = get_pair_tokens(w3, log.address)
+
                 # Insert the swap into the database
                 # Many fields are left as None for now (future improvements)
                 cursor.execute('''
@@ -236,8 +263,8 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                     log.logIndex,
                     log.address,
                     None,
-                    None,
-                    None,
+                    token0,
+                    token1,
                     None,
                     None,
                     str(amount0_in),
