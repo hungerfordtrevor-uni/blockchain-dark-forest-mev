@@ -70,6 +70,7 @@ def setup_database():
             log_index INTEGER,
             pair_address TEXT,
             sender TEXT,
+            to_address TEXT,
             token0 TEXT,
             token1 TEXT,
             token_in TEXT,
@@ -251,6 +252,10 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                 # Then we prepend '0x' and convert to a checksum address for consistency.
                 sender = Web3.to_checksum_address('0x' + log.topics[1].hex()[-40:])
 
+                # topics[2] contains the indexed 'to' address, encoded as a 32-byte value.
+                # Ethereum addresses are the last 20 bytes, so we take the last 40 hex characters.
+                to_address = Web3.to_checksum_address('0x' + log.topics[2].hex()[-40:])
+
                 # Insert the swap into the database
                 # Many fields are left as None for now (future improvements)
                 cursor.execute('''
@@ -259,6 +264,7 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                         log_index,
                         pair_address,
                         sender,
+                        to_address,
                         token0,
                         token1,
                         token_in,
@@ -271,12 +277,13 @@ def fetch_and_store_swaps_for_block(w3, conn, block_number):
                         amount_out,
                         fee_tier
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
                     tx_hash,
                     log.logIndex,
                     log.address,
                     sender,
+                    to_address,
                     token0,
                     token1,
                     token_in,
