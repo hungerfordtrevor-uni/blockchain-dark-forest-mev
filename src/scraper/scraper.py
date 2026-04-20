@@ -64,7 +64,7 @@ def print_block_progress(current, total, block_number, width=40):
     bar = "#" * filled + "-" * (width - filled)
 
     print(
-        f"\r[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}",
+        f"\n\r[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}\n",
         end="",
         flush=True
     )
@@ -122,7 +122,7 @@ def fetch_and_store_swaps_for_block(w3: Web3, conn: MEVDatabase, block_number: i
             if log['topics'][0].hex() != UNISWAP_V2_SWAP_TOPIC:
                 continue
 
-            print(f"\n[+] Found swap log in tx {tx_hash}")
+            print(f"[+] Found swap log in tx {tx_hash}")
 
             if len(log['topics']) < 3:
                 print(f"[!] Swap log in tx {tx_hash} did not have enough topics")
@@ -219,11 +219,11 @@ def process_block_range(w3, conn, start_block, end_block):
     total_swaps_found = 0
 
     for i, block_number in enumerate(range(start_block, end_block + 1), start=1):
+        print_block_progress(i, total_blocks, block_number)
+        
         fetch_and_store_block(w3, conn, block_number)
         swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
         total_swaps_found += swaps_found
 
-        print_block_progress(i, total_blocks, block_number)
-
     print()  # move to next line after progress bar finishes
-    print(f"[+] Finished processing {total_blocks} blocks. Total swaps found: {total_swaps_found}")
+    print(f"\n[+] Finished processing {total_blocks} blocks. Total swaps found: {total_swaps_found}")
