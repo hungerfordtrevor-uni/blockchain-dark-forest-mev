@@ -84,8 +84,6 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
     ## Process transactions
     if transactions is not None and number is not None:
         for tx in transactions:
-            if not isinstance(tx, dict):
-                continue
             # normalize gas to gwei to make it readable
             gas_price = tx.get('gasPrice', 0) / 10**9
     
@@ -163,7 +161,8 @@ def fetch_and_store_swaps_for_block(w3: Web3, conn: MEVDatabase, block_number: i
                         fee_tier='v2'
                         )
 
-                ##### Keeping old insert for future review ######
+                #####    Keeping old insert for future review. Do we need amount0_in etc, or   ######
+                #####    should this become a computed field for buy/sell?                     ######
                 #cursor.execute('''
                 #    INSERT OR IGNORE INTO uniswap_swaps (
                 #        tx_hash,
