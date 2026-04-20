@@ -1,5 +1,4 @@
 import sqlite3
-import os
 
 DB_NAME = "mev_data.db"
 
@@ -44,11 +43,12 @@ class MEVDatabase:
         ''')
 
         cursor.execute('''
-            CREATE TABLE IF NOT EXISTS uniswap_swaps (
+            CREATE TABLE IF NOT EXISTS swaps (
                 swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tx_hash TEXT,
                 pair_address TEXT,
                 sender TEXT,
+                to_address TEXT,
                 token0 TEXT,
                 token1 TEXT,
                 token_in TEXT,
@@ -93,13 +93,13 @@ class MEVDatabase:
         ''', (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index))
         self.conn.commit()
 
-    def insert_swap(self, tx_hash: str, pair_address: str, sender: str, token0: str,
+    def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str):
         cursor = self.conn.cursor()
         cursor.execute('''
-            INSERT INTO uniswap_swaps (tx_hash, pair_address, sender, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (tx_hash, pair_address, sender, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier))
+            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
@@ -134,6 +134,23 @@ class MEVDatabase:
             WHERE b.block_timestamp >= ? AND b.block_timestamp <= ?
         ''', (start_timestamp, end_timestamp))
         return cursor.fetchall()
+
+    def get_transactions_for_block(self, block_number: int):
+        cursor = self.conn.cursor()
+    
+        cursor.execute('''
+            SELECT tx_hash
+            FROM transactions
+            WHERE block_number = ?
+            ORDER BY tx_index ASC
+        ''', (block_number,))
+    
+        rows = cursor.fetchall()
+        tx_hashes = [row[0] for row in rows]
+    
+        if not tx_hashes:
+            print(f"\n[!] No stored transactions found for block {block_number}")
+        return tx_hashes
 
     # ==========================================
     # U - UPDATE

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 
 import argparse
+import datetime
 import sys
 import dateutil as du
 import src.database as db
 import src.parsers as parse
-from src.parsers.date_parsers import is_date_valid, parse_date
+import src.scraper as sc
+from src.parsers.date_parsers import parse_date
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -124,8 +126,8 @@ def main():
     print("\n=== MEV Detector Configuration ===")
 
     # Initialize variables.
-    start_date = 0
-    end_date = 0
+    start_date = datetime.datetime.now()
+    end_date = datetime.datetime.now()
 
     match datetype:
         case "date_from":
@@ -151,10 +153,7 @@ def main():
     print("[ :| ] Data extraction and analysis will be triggered in later sprints.\n")
 
     # Load the database
-    conn = db.setup_database()
-
-    # Load the database
-    conn = db.setup_database()
+    conn = db.MEVDatabase()
 
     # A known block with a swap is test_block = 10642737, if needed
 
@@ -186,8 +185,8 @@ def main():
 
     print(f"[*] Finding block range for {start_date} to {end_date}...")
 
-    start_block = db.get_block_by_timestamp(w3, start_timestamp)
-    end_block = db.get_block_by_timestamp(w3, end_timestamp)
+    start_block = sc.get_block_by_timestamp(w3, start_timestamp)
+    end_block = sc.get_block_by_timestamp(w3, end_timestamp)
 
     print(f"[*] Start block: {start_block}")
     print(f"[*] End block:   {end_block}")
@@ -197,7 +196,7 @@ def main():
         conn.close()
         return
 
-    db.process_block_range(w3, conn, start_block, end_block)
+    sc.process_block_range(w3, conn, start_block, end_block)
 
     conn.close()
     print("[+] Finished processing requested date range.")
