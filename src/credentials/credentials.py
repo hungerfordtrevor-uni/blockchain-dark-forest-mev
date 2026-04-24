@@ -133,8 +133,6 @@ class Credentials():
         rates.sort(reverse=True)
         return rates[0]
 
-    import requests
-
     def __test_connection__(self, cred: dict) -> bool:
         """
         Test whether an API credential is valid by making a simple Ethereum RPC call.
