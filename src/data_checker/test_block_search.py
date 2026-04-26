@@ -7,8 +7,8 @@ from src.credentials import Credentials
 # load credentials
 creds = Credentials()
 
-# build full URL (important)
-w3 = Web3(Web3.HTTPProvider(f"{creds.url}/{creds.api_key}"))
+# build URL
+w3 = Web3(Web3.HTTPProvider(creds.url))
 
 print("Connected:", w3.is_connected())
 
