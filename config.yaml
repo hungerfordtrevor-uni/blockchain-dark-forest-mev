@@ -17,25 +17,23 @@
 # The 100,000 per month will be selected as the rate as this API can then 
 # safely run 24/7 without risk of exceeding the API limit 
 
+# Allowed DEX parsers. Only DEXs listed here will be processed.
+# Name matching is case-insensitive and supports simple aliases.
+# Example aliases:
+# - uniswap
+# - sushiswap
+# - balancer
+#
+# If this section is missing or empty, no DEX parsers are enabled.
+allowed-dexes:
+  - uniswap
+
 credentials:
   # Alchemy api key
   - provider: Alchemy
-    api-key: blahblahblah
-    url: https://eth-sepolia.g.alchemy.com/v2/blahblahblah
+    api-key: H_ZL1r2vH6hT6Fs6MMlXy
+    url: https://eth-sepolia.g.alchemy.com/v2/H_ZL1r2vH6hT6Fs6MMlXy
     rate-limit:
       requests-per-second: 3
 
-  # Infura / Metamask api keys
-  - provider: Infura
-    api-key: foo
-    url: bar
-    rate-limit:
-      requests-per-day: 100000
 
-  # Etherscan api keys
-  - provider: Etherscan
-    api-key: foo
-    url: bar
-    rate-limit:
-      requests-per-second: 3
-      requests-per-month: 100000
