@@ -3,12 +3,14 @@ from web3.types import TxData
 from eth_abi.abi import decode
 from yaml import add_multi_constructor
 
-from src.database.data_ingestion import MEVDatabase
+from src.database import MEVDatabase
+from src.parsers import is_dex_allowed
 
 # This is the unique identifier (hash) for the Uniswap V2 Swap event.
 # We generate it by hashing the event signature.
 # Later, we compare this against log.topics[0] to detect swap events.
 UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
+UNISWAP_V2_DEX_NAME = "uniswap v2"
 
 UNISWAP_V2_PAIR_ABI = [
     {
@@ -93,7 +95,12 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
             if tx_hash is not None and tx_from is not None and tx_to is not None:
                 conn.insert_transaction(tx_hash.hex(), number, tx_from, tx_to, tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0))
 
-def fetch_and_store_swaps_for_block(w3: Web3, conn: MEVDatabase, block_number: int):
+def fetch_and_store_swaps_for_block(
+    w3: Web3,
+    conn: MEVDatabase,
+    block_number: int,
+    config_path: str = "config.yaml",
+):
     """
     For a given block:
     - Get all stored transactions from the database
@@ -101,6 +108,10 @@ def fetch_and_store_swaps_for_block(w3: Web3, conn: MEVDatabase, block_number: i
     - Inspect logs to find Uniswap V2 swap events
     - Decode swap values and store them in the database
     """
+    if not is_dex_allowed(UNISWAP_V2_DEX_NAME, config_path):
+        print(f"[-] Skipping swap extraction for {UNISWAP_V2_DEX_NAME}: not enabled in config")
+        return 0
+
     tx_hashes = conn.get_transactions_for_block(block_number)
 
     if not tx_hashes:
@@ -211,7 +222,7 @@ def fetch_and_store_swaps_for_block(w3: Web3, conn: MEVDatabase, block_number: i
     return swaps_found
 
 
-def process_block_range(w3, conn, start_block, end_block):
+def process_block_range(w3, conn, start_block, end_block, config_path: str = "config.yaml"):
     """
     Process a range of blocks and show one overall CLI progress bar.
     """
@@ -222,7 +233,7 @@ def process_block_range(w3, conn, start_block, end_block):
         print_block_progress(i, total_blocks, block_number)
         
         fetch_and_store_block(w3, conn, block_number)
-        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
+        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number, config_path)
         total_swaps_found += swaps_found
 
     print()  # move to next line after progress bar finishes
