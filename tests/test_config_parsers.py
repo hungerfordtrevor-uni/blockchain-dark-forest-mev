@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.parsers.config_parsers import is_dex_allowed
+from src.parsers.config_parsers import is_dex_allowed, normalize_dex_name
 
 
 class TestIsDexAllowed(unittest.TestCase):
@@ -48,6 +48,19 @@ class TestIsDexAllowed(unittest.TestCase):
         )
 
         self.assertTrue(is_dex_allowed("uniswap", config_path))
+
+    def test_matches_uniswap_aliases(self):
+        config_path = self.write_config(
+            "allowed-dexes:\n"
+            "  - uniswap\n"
+        )
+
+        self.assertTrue(is_dex_allowed("Uniswap V2", config_path))
+        self.assertTrue(is_dex_allowed("uniswapv2", config_path))
+
+    def test_normalize_dex_name_collapses_aliases(self):
+        self.assertEqual(normalize_dex_name("  UniSwap   V2 "), "uniswap")
+        self.assertEqual(normalize_dex_name("sushi"), "sushiswap")
 
 
 if __name__ == "__main__":

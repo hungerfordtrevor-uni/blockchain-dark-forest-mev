@@ -3,12 +3,31 @@ from pathlib import Path
 import yaml
 
 
+DEX_ALIASES = {
+    "uniswap": "uniswap",
+    "uniswap v2": "uniswap",
+    "uniswapv2": "uniswap",
+    "sushiswap": "sushiswap",
+    "sushi": "sushiswap",
+    "balancer": "balancer",
+}
+
+
+def normalize_dex_name(dex_name: str) -> str:
+    if not dex_name or not dex_name.strip():
+        return ""
+
+    normalized_name = " ".join(dex_name.strip().lower().split())
+    return DEX_ALIASES.get(normalized_name, normalized_name)
+
+
 def is_dex_allowed(dex_name: str, config_path: str = "config.yaml") -> bool:
     """
     Return True when the supplied DEX name appears in the config allowlist.
     Missing config files, missing keys, and invalid values are treated as disallowed.
     """
-    if not dex_name or not dex_name.strip():
+    normalized_name = normalize_dex_name(dex_name)
+    if not normalized_name:
         return False
 
     try:
@@ -21,10 +40,9 @@ def is_dex_allowed(dex_name: str, config_path: str = "config.yaml") -> bool:
     if not isinstance(allowed_dexes, list):
         return False
 
-    normalized_name = dex_name.strip().lower()
     normalized_allowlist = {
-        dex.strip().lower()
+        normalize_dex_name(dex)
         for dex in allowed_dexes
-        if isinstance(dex, str) and dex.strip()
+        if isinstance(dex, str) and normalize_dex_name(dex)
     }
     return normalized_name in normalized_allowlist
