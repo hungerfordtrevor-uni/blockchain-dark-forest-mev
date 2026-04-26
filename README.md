@@ -6,6 +6,8 @@ Upon cloning this repository, ensure you run the below command to ensure the con
 
 `git update-index --skip-worktree config.yaml`
 
+`config.yaml` also controls which DEX parsers are enabled through `allowed-dexes`. If `allowed-dexes` is missing or empty, no DEX parsers will run.
+
 ---
 
 ## Overview
