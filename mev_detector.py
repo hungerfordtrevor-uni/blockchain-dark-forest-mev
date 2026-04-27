@@ -57,6 +57,11 @@ def parse_args():
         action="store_true",
         help="Force re-fetching blockchain data even if cached locally",
     )
+    parser.add_argument(
+        "--max-blocks",
+        type=int,
+        help="Maximum number of blocks to process from the selected range",
+    )
 
     return parser.parse_args()
 
@@ -116,6 +121,10 @@ def validate_args(args) -> str:
         )
         sys.exit(1)
 
+    if args.max_blocks is not None and args.max_blocks <= 0:
+        print("âŒ --max-blocks must be greater than 0.")
+        sys.exit(1)
+
     return valid_dates
 
 def main():
@@ -148,6 +157,7 @@ def main():
 
     print(f"Export CSV: {'Yes' if args.export_csv else 'No'}")
     print(f"Refresh data: {'Yes' if args.refresh_data else 'No'}")
+    print(f"Max blocks: {args.max_blocks if args.max_blocks is not None else 'All'}")
 
     print("\n[ :) ] CLI arguments parsed successfully.")
     print("[ :| ] Data extraction and analysis will be triggered in later sprints.\n")
@@ -196,7 +206,7 @@ def main():
         conn.close()
         return
 
-    sc.process_block_range(w3, conn, start_block, end_block)
+    sc.process_block_range(w3, conn, start_block, end_block, max_blocks=args.max_blocks)
 
     conn.close()
     print("[+] Finished processing requested date range.")
