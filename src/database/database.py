@@ -73,7 +73,7 @@ class MEVDatabase:
         ''')
 
         cursor.execute('''
-            CREATE TABLE IF NOT EXISTS Tokens (
+            CREATE TABLE IF NOT EXISTS tokens (
                 address     TEXT PRIMARY KEY,
                 symbol      TEXT,
                 decimals    INTEGER,
@@ -119,6 +119,14 @@ class MEVDatabase:
             INSERT OR IGNORE INTO pools (pool_address, protocol, token0, token1, fee_tier)
             VALUES (?, ?, ?, ?, ?)
         ''', (pool_address, protocol, token0, token1, fee_tier))
+        self.conn.commit()
+
+    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO tokens (address, symbol, decimals, is_verified)
+            VALUES (?, ?, ?, ?)
+        ''', (address, symbol, decimals, is_verified))
         self.conn.commit()
 
         # ==========================================
