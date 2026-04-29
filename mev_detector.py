@@ -124,7 +124,7 @@ def validate_args(args) -> str:
         sys.exit(1)
 
     if args.max_blocks is not None and args.max_blocks <= 0:
-        print("âŒ --max-blocks must be greater than 0.")
+        print("--max-blocks must be greater than 0.")
         sys.exit(1)
 
     return valid_dates
