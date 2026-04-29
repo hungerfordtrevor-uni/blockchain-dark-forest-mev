@@ -222,14 +222,23 @@ def fetch_and_store_swaps_for_block(
     return swaps_found
 
 
-def process_block_range(w3, conn, start_block, end_block, config_path: str = "config.yaml"):
+def process_block_range(
+    w3,
+    conn,
+    start_block,
+    end_block,
+    config_path: str = "config.yaml",
+    max_blocks: int | None = None,
+):
     """
     Process a range of blocks and show one overall CLI progress bar.
     """
     total_blocks = end_block - start_block + 1
+    if max_blocks is not None:
+        total_blocks = min(total_blocks, max_blocks)
     total_swaps_found = 0
 
-    for i, block_number in enumerate(range(start_block, end_block + 1), start=1):
+    for i, block_number in enumerate(range(start_block, start_block + total_blocks), start=1):
         print_block_progress(i, total_blocks, block_number)
         
         fetch_and_store_block(w3, conn, block_number)
