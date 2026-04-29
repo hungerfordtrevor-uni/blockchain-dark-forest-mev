@@ -8,6 +8,8 @@ import src.database as db
 import src.parsers as parse
 import src.scraper as sc
 from src.parsers.date_parsers import parse_date
+from web3 import Web3
+from src.credentials import Credentials
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -167,8 +169,6 @@ def main():
 
     # A known block with a swap is test_block = 10642737, if needed
 
-    from web3 import Web3
-    from src.credentials import Credentials
 
     try:
         creds = Credentials()
