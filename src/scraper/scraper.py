@@ -140,12 +140,12 @@ def fetch_and_store_swaps_for_block(
                 continue
 
             try:
-                decoded = decode(
+                # Read transfer amounts
+                amount0_in, amount1_in, amount0_out, amount1_out = decode(
                     ['uint256', 'uint256', 'uint256', 'uint256'],
                     bytes(log['data'])
                 )
 
-                amount0_in, amount1_in, amount0_out, amount1_out = decoded
 
                 amount_in = amount0_in if amount0_in > 0 else amount1_in
                 amount_out = amount0_out if amount0_out > 0 else amount1_out

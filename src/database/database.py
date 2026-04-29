@@ -56,6 +56,7 @@ class MEVDatabase:
                 amount_in TEXT,
                 amount_out TEXT,
                 protocol TEXT,
+                direction TEXT,
                 fee_tier TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
@@ -68,6 +69,15 @@ class MEVDatabase:
                 token0 TEXT,
                 token1 TEXT,
                 fee_tier TEXT
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS Tokens (
+                address     TEXT PRIMARY KEY,
+                symbol      TEXT,
+                decimals    INTEGER,
+                is_verified INTEGER DEFAULT 0
             )
         ''')
 
@@ -95,12 +105,12 @@ class MEVDatabase:
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
-                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str):
+                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
         cursor = self.conn.cursor()
         cursor.execute('''
-            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier)
+            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier))
+        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
