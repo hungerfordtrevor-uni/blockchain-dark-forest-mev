@@ -130,6 +130,7 @@ def fetch_and_store_swaps_for_block(
             if not log['topics']:
                 continue
 
+            # TODO make it compatible with other swap formats
             if log['topics'][0].hex() != UNISWAP_V2_SWAP_TOPIC:
                 continue
 
@@ -146,15 +147,17 @@ def fetch_and_store_swaps_for_block(
                     bytes(log['data'])
                 )
 
-
+                # Read amount in and out and calculate direction of data
                 amount_in = amount0_in if amount0_in > 0 else amount1_in
                 amount_out = amount0_out if amount0_out > 0 else amount1_out
+                direction = "right" if amount0_in > 0 else "left"
 
+                # Read tokens
                 token0, token1 = get_pair_tokens(w3, log['address'])
-
                 token_in = token0 if amount0_in > 0 else token1
                 token_out = token0 if amount0_out > 0 else token1
 
+                # Read sender and receiver
                 sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
                 to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
@@ -169,50 +172,10 @@ def fetch_and_store_swaps_for_block(
                         token_out=token_out,
                         amount_in=str(amount_in),
                         amount_out=str(amount_out),
-                        fee_tier='v2'
+                        fee_tier='v2',
+                        direction=direction
                         )
 
-                #####    Keeping old insert for future review. Do we need amount0_in etc, or   ######
-                #####    should this become a computed field for buy/sell?                     ######
-                #cursor.execute('''
-                #    INSERT OR IGNORE INTO uniswap_swaps (
-                #        tx_hash,
-                #        log_index,
-                #        pair_address,
-                #        sender,
-                #        to_address,
-                #        token0,
-                #        token1,
-                #        token_in,
-                #        token_out,
-                #        amount0_in,
-                #        amount1_in,
-                #        amount0_out,
-                #        amount1_out,
-                #        amount_in,
-                #        amount_out,
-                #        fee_tier
-                #    )
-                #    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                #''', (
-                #    tx_hash,
-                #    log.logIndex,
-                #    log.address,
-                #    sender,
-                #    to_address,
-                #    token0,
-                #    token1,
-                #    token_in,
-                #    token_out,
-                #    str(amount0_in),
-                #    str(amount1_in),
-                #    str(amount0_out),
-                #    str(amount1_out),
-                #    str(amount_in),
-                #    str(amount_out),
-                #    'v2'
-                #))
-#
                 swaps_found += 1
 
             except Exception as e:

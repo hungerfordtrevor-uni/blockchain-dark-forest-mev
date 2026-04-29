@@ -171,6 +171,39 @@ class MEVDatabase:
             print(f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
 
+    def get_pool(self, pool_address: str) -> dict:
+        """
+        Returns a dict with all the pool info. Always check if the value of key "exists" is True
+        before reading the pool address or other values
+
+        Returns:
+            dict {
+                'exists': bool,
+                'pool_address': str,
+                'protocol': str,
+                'fee_tier': str
+                }
+        """
+        cursor = self.conn.cursor()
+
+        cursor.execute('''
+            SELECT pool_address, protocol, fee_tier
+            FROM pools
+            WHERE pool_address = ?
+            LIMIT 1
+        ''', pool_address)
+
+        row = cursor.fetchone()
+        if len(row) > 0:
+            return {
+                'exists': True,
+                'pool_address': row['pool_address'],
+                'protocol': row['protocol'],
+                'fee_tier': row['fee_tier']
+            }
+        else:
+            return {'exists': False}
+
     # ==========================================
     # U - UPDATE
     # ==========================================
