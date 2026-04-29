@@ -113,14 +113,16 @@ class MEVDatabase:
 
     def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
+        print("Attempting to insert swap")
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
+        print("Attempting to insert pool")
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT OR IGNORE INTO pools (pool_address, protocol, token0, token1, fee_tier)
@@ -191,7 +193,6 @@ class MEVDatabase:
                 'fee_tier': str
                 }
         """
-
         cursor = self.conn.cursor()
 
         cursor.execute('''
@@ -199,16 +200,24 @@ class MEVDatabase:
             FROM pools
             WHERE pool_address = ?
             LIMIT 1
-        ''', pool_address)
+        ''', (pool_address,))
 
         row = cursor.fetchone()
 
-        p: pool = {
-            'exists': True if len(row) > 0 else False,
-            'pool_address': row['pool_address'],
-            'protocol': row['protocol'],
-            'fee_tier': row['fee_tier']
-        }
+        if row is not None:
+            p: pool = {
+                'exists': True,
+                'pool_address': row['pool_address'],
+                'protocol': row['protocol'],
+                'fee_tier': row['fee_tier']
+                }
+        else:
+            p: pool = {
+                'exists': False,
+                'pool_address': '',
+                'protocol': '',
+                'fee_tier': ''
+                }
 
         return p
 
