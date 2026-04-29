@@ -212,6 +212,7 @@ def fetch_and_store_swaps_for_block(
                     continue
 
                 # Action based on protocol
+                swap_to_enter = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), pool['pool_address'])
 
                 # Read transfer amounts
                 amount0_in, amount1_in, amount0_out, amount1_out = decode(

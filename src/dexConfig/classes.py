@@ -1,4 +1,6 @@
-from typing import Callable, Protocol, TypedDict, NotRequired
+from typing import Callable, List, Protocol, TypedDict, NotRequired
+
+from web3.types import LogReceipt
 
 # These are classes for the allowed dict data and ensures dicts are typed for
 # type safety and autocomplete functionality
@@ -64,7 +66,7 @@ class SwapRecord(TypedDict):
 class SwapParser(Protocol):
     def __call__(
         self,
-        log:      dict,
+        log:      LogReceipt,
         tx_hash:  str,
         pool:     str,
     ) -> SwapRecord | None:
