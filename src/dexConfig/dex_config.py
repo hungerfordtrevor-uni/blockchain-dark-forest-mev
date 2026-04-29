@@ -1,10 +1,12 @@
 
 from web3 import Web3
 
-from src.dexConfig import DexConfig
+from src.dexConfig import DexConfig, SwapRecord
 
-def placeholder(): return False
+# Example structure and placeholder for parsers
+def example(log: dict, tx_hash: str, pool: str) -> SwapRecord | None : return None
 
+# The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
     "Uniswap V2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
@@ -37,7 +39,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
-        "Parser": placeholder
+        "Parser": example
     },
 
     "Uniswap V3": {
@@ -79,6 +81,6 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
-        "Parser": placeholder
+        "Parser": example
     },
 }

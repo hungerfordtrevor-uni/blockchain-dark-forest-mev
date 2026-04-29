@@ -1,4 +1,4 @@
-from typing import Callable, TypedDict, NotRequired
+from typing import Callable, Protocol, TypedDict, NotRequired
 
 # These are classes for the allowed dict data and ensures dicts are typed for
 # type safety and autocomplete functionality
@@ -37,6 +37,39 @@ class FactoryAbiEntry(TypedDict):
     outputs:         list[AbiOutput]
     stateMutability: str
 
+
+###########################################################################
+#                             Parser
+###########################################################################
+
+# Record for data required to insert a swap. It's really just for type safety
+# and to not make a giant tuple return in SwapParser
+class SwapRecord(TypedDict):
+    tx_hash: str
+    pair_address: str
+    sender: str
+    to_address: str
+    token0: str
+    token1: str
+    token_in: str
+    token_out: str
+    amount_in: str
+    amount_out: str
+    fee_tier: str
+    direction: str
+    protocol: NotRequired[str]
+
+# This is the standard format for any parser. This opens up our model to being
+# extensible
+class SwapParser(Protocol):
+    def __call__(
+        self,
+        log:      dict,
+        tx_hash:  str,
+        pool:     str,
+    ) -> SwapRecord | None:
+        ...
+
 ###########################################################################
 #                             DEX
 ###########################################################################
@@ -48,5 +81,5 @@ class DexConfig(TypedDict):
     FactoryAbi:  list[FactoryAbiEntry]
     PairAbi:     list[AbiEntry]
     Protocol:    str
-    Parser:      Callable
+    Parser:      SwapParser
     Version:     str
