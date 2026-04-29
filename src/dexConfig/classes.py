@@ -1,4 +1,4 @@
-from typing import TypedDict, NotRequired
+from typing import Callable, TypedDict, NotRequired
 
 # These are classes for the allowed dict data and ensures dicts are typed for
 # type safety and autocomplete functionality
@@ -48,4 +48,5 @@ class DexConfig(TypedDict):
     FactoryAbi:  list[FactoryAbiEntry]
     PairAbi:     list[AbiEntry]
     Protocol:    str
+    Parser:      Callable
     Version:     str

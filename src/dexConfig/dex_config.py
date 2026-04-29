@@ -3,6 +3,8 @@ from web3 import Web3
 
 from src.dexConfig import DexConfig
 
+def placeholder(): return False
+
 DEX_CONFIG: dict[str, DexConfig] = {
     "Uniswap V2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
@@ -35,6 +37,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
+        "Parser": placeholder
     },
 
     "Uniswap V3": {
@@ -76,5 +79,6 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
+        "Parser": placeholder
     },
 }

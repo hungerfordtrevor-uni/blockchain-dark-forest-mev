@@ -174,37 +174,44 @@ def fetch_and_store_swaps_for_block(
                 # Check if pool exists
                 pool = conn.get_pool(log['address'])
                 if not pool['exists']:
-                    # Exit flag
-                    found = False
-
                     # Cycle through allowed DEX protocols to check if it is allowed
                     for protocol, data in DEX_CONFIG.items():
                         # If the swap does not match the protocol, go to next item
                         if not log['topics'][0] == data['Keccak']:
                             continue
 
-                        # Process for v2
+                        # Process for v2 structure
                         if data['Version'] == 'v2':
                             # Load token0 and token1 based on this item
                             token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
                             
                             # Check if the DEX was created by one of the factory
                             for ftry in data['Factories']:
-                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1)
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
+                                    # Update this pool into the pools list
+                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
+                                    pool['exists'] = True
+                                    pool['protocol'] = protocol
                             
-                        # Process for v3
+                        # Process for v3 structure
                         elif data['Version'] == 'v3':
                             # Load token0 and token1 based on this item
                             token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
                             # Check if the DEX was created by one of the factory
                             for ftry in data['Factories']:
-                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee)
-                            
-                        else:
-                            continue
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
+                                    # Update this pool into the pools list
+                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
+                                    pool['exists'] = True
+                                    pool['fee_tier'] = str(fee)
+                                    pool['protocol'] = protocol
 
+                # Late check if pool was found (and added)
+                if not pool['exists']:
+                    continue
 
+                # Action based on protocol
 
                 # Read transfer amounts
                 amount0_in, amount1_in, amount0_out, amount1_out = decode(
