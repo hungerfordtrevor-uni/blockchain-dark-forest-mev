@@ -1,38 +1,22 @@
 from web3 import Web3
 from web3.types import TxData
 from eth_abi.abi import decode
-from yaml import add_multi_constructor
-
 from src.database import MEVDatabase
 from src.parsers import is_dex_allowed
+from src.typedDicts import DexConfig, AbiEntry
 
-# This is the unique identifier (hash) for the Uniswap V2 Swap event.
+# Internal imports
+
+
+# This is the unique identifier (hash) for any allowed swap events.
 # We generate it by hashing the event signature.
-# Later, we compare this against log.topics[0] to detect swap events.
-UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
-UNISWAP_V2_DEX_NAME = "uniswap v2"
+# Later, we compare this against log.topics[0] to detect swap events and route processing accordingly.
 
-UNISWAP_V2_PAIR_ABI = [
-    {
-        "constant": True,
-        "inputs": [],
-        "name": "token0",
-        "outputs": [{"name": "", "type": "address"}],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "constant": True,
-        "inputs": [],
-        "name": "token1",
-        "outputs": [{"name": "", "type": "address"}],
-        "stateMutability": "view",
-        "type": "function"
-    }
-]
-
-def get_pair_tokens(w3, pair_address):
-    pair_contract = w3.eth.contract(address=pair_address, abi=UNISWAP_V2_PAIR_ABI)
+def get_pair_tokens(w3, pair_address, abi: AbiEntry):
+    """
+    
+    """
+    pair_contract = w3.eth.contract(address=pair_address, abi=abi)
     token0 = pair_contract.functions.token0().call()
     token1 = pair_contract.functions.token1().call()
     return token0, token1
@@ -108,6 +92,7 @@ def fetch_and_store_swaps_for_block(
     - Inspect logs to find Uniswap V2 swap events
     - Decode swap values and store them in the database
     """
+    # Need to move to later
     if not is_dex_allowed(UNISWAP_V2_DEX_NAME, config_path):
         print(f"[-] Skipping swap extraction for {UNISWAP_V2_DEX_NAME}: not enabled in config")
         return 0
@@ -131,7 +116,7 @@ def fetch_and_store_swaps_for_block(
                 continue
 
             # TODO make it compatible with other swap formats
-            if log['topics'][0].hex() != UNISWAP_V2_SWAP_TOPIC:
+            if log['topics'][0].hex() != ALLOWED_DEX_LOOKUP:
                 continue
 
             print(f"[+] Found swap log in tx {tx_hash}")
@@ -163,6 +148,28 @@ def fetch_and_store_swaps_for_block(
 
                 # Check if pool exists
                 pool = conn.get_pool(log['address'])
+                if pool['exists']:
+                    conn.insert_swap(
+                        tx_hash=tx_hash,
+                        pair_address=log['address'],
+                        sender=sender,
+                        to_address=to_address,
+                        token0=token0,
+                        token1=token1,
+                        token_in=token_in,
+                        token_out=token_out,
+                        amount_in=str(amount_in),
+                        amount_out=str(amount_out),
+                        fee_tier=pool['fee_tier'],
+                        protocol=pool['protocol'],
+                        direction=direction
+                        )
+                # Else get the pool from allowed sources
+                else:
+                    # Match kekkak
+
+                    pass
+
 
                 conn.insert_swap(
                         tx_hash=tx_hash,
