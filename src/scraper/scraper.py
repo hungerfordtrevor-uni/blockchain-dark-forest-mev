@@ -5,16 +5,19 @@ from src.database import MEVDatabase
 from src.parsers import is_dex_allowed
 from src.typedDicts import DexConfig, AbiEntry
 
-# Internal imports
 
-
-# This is the unique identifier (hash) for any allowed swap events.
-# We generate it by hashing the event signature.
-# Later, we compare this against log.topics[0] to detect swap events and route processing accordingly.
-
-def get_pair_tokens(w3, pair_address, abi: AbiEntry):
+def get_pair_tokens(w3, pair_address, abi: AbiEntry) -> tuple[str, str]:
     """
-    
+    Get the pair tokens from a DEX
+
+    Args:
+        w3: connector / transformer for the blockchain
+        pair_address: hex address of the DEX
+        abi: structure of the request in the contract which w3 converts into binary
+
+    Returns:
+        token0: str
+        token1: str
     """
     pair_contract = w3.eth.contract(address=pair_address, abi=abi)
     token0 = pair_contract.functions.token0().call()
