@@ -1,12 +1,18 @@
+from typing import overload
+from ens.ens import HexBytes
+from eth_utils import address
 from web3 import Web3
-from web3.types import TxData
 from eth_abi.abi import decode
 from src.database import MEVDatabase
 from src.parsers import is_dex_allowed
-from src.typedDicts import DexConfig, AbiEntry
+from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 
 
-def get_pair_tokens(w3, pair_address, abi: AbiEntry) -> tuple[str, str]:
+@overload
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry]) -> tuple[str, str]: ...
+@overload
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool) -> tuple[str, str, int]: ...
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool = False):
     """
     Get the pair tokens from a DEX
 
@@ -18,11 +24,15 @@ def get_pair_tokens(w3, pair_address, abi: AbiEntry) -> tuple[str, str]:
     Returns:
         token0: str
         token1: str
+        fee: int
     """
     pair_contract = w3.eth.contract(address=pair_address, abi=abi)
     token0 = pair_contract.functions.token0().call()
     token1 = pair_contract.functions.token1().call()
-    return token0, token1
+    if not v3:
+        return token0, token1
+    fee = pair_contract.functions.fee().call()
+    return token0, token1, fee
 
 def get_block_by_timestamp(w3, target_timestamp):
     # Tim's binary search idea to save API calls
@@ -73,6 +83,10 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
     ## Process transactions
     if transactions is not None and number is not None:
         for tx in transactions:
+            # Mostly for LSP errors, but also type safety
+            if isinstance(tx, HexBytes):
+                continue
+
             # normalize gas to gwei to make it readable
             gas_price = tx.get('gasPrice', 0) / 10**9
     
@@ -81,6 +95,35 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
             tx_from, tx_to = tx.get('from'), tx.get('to')
             if tx_hash is not None and tx_from is not None and tx_to is not None:
                 conn.insert_transaction(tx_hash.hex(), number, tx_from, tx_to, tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0))
+
+@overload
+def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str) -> bool: ...
+@overload
+def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str, fee: int) -> bool: ...
+def is_DEX_from_this_factory(
+    w3: Web3,
+    pair_address: str,
+    factory_address: str,
+    factory_abi: list[FactoryAbiEntry],
+    tokenA: str,
+    tokenB: str,
+    fee: int = 0
+) -> bool:
+    """
+    Checks whether a particular pool / DEX came from this factory.
+    """
+    # Load the factory
+    factory = w3.eth.contract(address = w3.to_checksum_address(factory_address), abi = factory_abi)
+
+    # Check for DEX
+    match factory_abi[0]['name']:
+        case "getPair":
+            return factory.functions.getPair(tokenA, tokenB).call() == pair_address
+        case "getPool":
+            return factory.functions.getPool(tokenA, tokenB, fee).call() == pair_address
+
+    return False
+
 
 def fetch_and_store_swaps_for_block(
     w3: Web3,
@@ -96,9 +139,9 @@ def fetch_and_store_swaps_for_block(
     - Decode swap values and store them in the database
     """
     # Need to move to later
-    if not is_dex_allowed(UNISWAP_V2_DEX_NAME, config_path):
-        print(f"[-] Skipping swap extraction for {UNISWAP_V2_DEX_NAME}: not enabled in config")
-        return 0
+    #if not is_dex_allowed(UNISWAP_V2_DEX_NAME, config_path):
+    #    print(f"[-] Skipping swap extraction for {UNISWAP_V2_DEX_NAME}: not enabled in config")
+    #    return 0
 
     tx_hashes = conn.get_transactions_for_block(block_number)
 
@@ -119,9 +162,8 @@ def fetch_and_store_swaps_for_block(
                 continue
 
             # TODO make it compatible with other swap formats
-            if log['topics'][0].hex() != ALLOWED_DEX_LOOKUP:
-                continue
-
+            #if log['topics'][0].hex() != ALLOWED_DEX_LOOKUP:
+            #    continue
             print(f"[+] Found swap log in tx {tx_hash}")
 
             if len(log['topics']) < 3:
@@ -129,6 +171,41 @@ def fetch_and_store_swaps_for_block(
                 continue
 
             try:
+                # Check if pool exists
+                pool = conn.get_pool(log['address'])
+                if not pool['exists']:
+                    # Exit flag
+                    found = False
+
+                    # Cycle through allowed DEX protocols to check if it is allowed
+                    for protocol, data in DEX_CONFIG.items():
+                        # If the swap does not match the protocol, go to next item
+                        if not log['topics'][0] == data['Keccak']:
+                            continue
+
+                        # Process for v2
+                        if data['Version'] == 'v2':
+                            # Load token0 and token1 based on this item
+                            token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
+                            
+                            # Check if the DEX was created by one of the factory
+                            for ftry in data['Factories']:
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1)
+                            
+                        # Process for v3
+                        elif data['Version'] == 'v3':
+                            # Load token0 and token1 based on this item
+                            token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
+
+                            # Check if the DEX was created by one of the factory
+                            for ftry in data['Factories']:
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee)
+                            
+                        else:
+                            continue
+
+
+
                 # Read transfer amounts
                 amount0_in, amount1_in, amount0_out, amount1_out = decode(
                     ['uint256', 'uint256', 'uint256', 'uint256'],
@@ -141,7 +218,6 @@ def fetch_and_store_swaps_for_block(
                 direction = "right" if amount0_in > 0 else "left"
 
                 # Read tokens
-                token0, token1 = get_pair_tokens(w3, log['address'])
                 token_in = token0 if amount0_in > 0 else token1
                 token_out = token0 if amount0_out > 0 else token1
 
@@ -150,7 +226,6 @@ def fetch_and_store_swaps_for_block(
                 to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
                 # Check if pool exists
-                pool = conn.get_pool(log['address'])
                 if pool['exists']:
                     conn.insert_swap(
                         tx_hash=tx_hash,
@@ -187,7 +262,7 @@ def fetch_and_store_swaps_for_block(
                         amount_out=str(amount_out),
                         fee_tier='v2',
                         direction=direction
-                        )
+                                           )
 
                 swaps_found += 1
 

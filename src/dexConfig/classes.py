@@ -48,4 +48,4 @@ class DexConfig(TypedDict):
     FactoryAbi:  list[FactoryAbiEntry]
     PairAbi:     list[AbiEntry]
     Protocol:    str
-    Version:     NotRequired[str]
+    Version:     str

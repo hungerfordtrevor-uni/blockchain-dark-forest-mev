@@ -1,9 +1,9 @@
 
 from web3 import Web3
 
-from src.typedDicts import DexConfig
+from src.dexConfig import DexConfig
 
-ALLOWED_DEX_LOOKUP: dict[str, DexConfig] = {
+DEX_CONFIG: dict[str, DexConfig] = {
     "Uniswap V2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
