@@ -55,6 +55,7 @@ class MEVDatabase:
                 token_out TEXT,
                 amount_in TEXT,
                 amount_out TEXT,
+                protocol TEXT,
                 fee_tier TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
