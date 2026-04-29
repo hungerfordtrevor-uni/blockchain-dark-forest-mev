@@ -161,6 +161,9 @@ def fetch_and_store_swaps_for_block(
                 sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
                 to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
+                # Check if pool exists
+                pool = conn.get_pool(log['address'])
+
                 conn.insert_swap(
                         tx_hash=tx_hash,
                         pair_address=log['address'],

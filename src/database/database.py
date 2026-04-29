@@ -1,7 +1,14 @@
 import sqlite3
+from typing import TypedDict
 
 DB_NAME = "mev_data.db"
 
+
+class pool(TypedDict):
+    exists: bool
+    pool_address: str
+    protocol: str
+    fee_tier: str
 
 class MEVDatabase:
     """
@@ -171,19 +178,20 @@ class MEVDatabase:
             print(f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
 
-    def get_pool(self, pool_address: str) -> dict:
+    def get_pool(self, pool_address: str) -> pool:
         """
         Returns a dict with all the pool info. Always check if the value of key "exists" is True
         before reading the pool address or other values
 
         Returns:
-            dict {
+            TypedDict {
                 'exists': bool,
                 'pool_address': str,
                 'protocol': str,
                 'fee_tier': str
                 }
         """
+
         cursor = self.conn.cursor()
 
         cursor.execute('''
@@ -194,15 +202,15 @@ class MEVDatabase:
         ''', pool_address)
 
         row = cursor.fetchone()
-        if len(row) > 0:
-            return {
-                'exists': True,
-                'pool_address': row['pool_address'],
-                'protocol': row['protocol'],
-                'fee_tier': row['fee_tier']
-            }
-        else:
-            return {'exists': False}
+
+        p: pool = {
+            'exists': True if len(row) > 0 else False,
+            'pool_address': row['pool_address'],
+            'protocol': row['protocol'],
+            'fee_tier': row['fee_tier']
+        }
+
+        return p
 
     # ==========================================
     # U - UPDATE
