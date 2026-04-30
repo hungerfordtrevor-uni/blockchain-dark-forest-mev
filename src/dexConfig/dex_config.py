@@ -3,6 +3,7 @@ from web3 import Web3
 from web3.types import LogReceipt
 
 from src.dexConfig import DexConfig, SwapRecord
+from src.transformers import uniswap_v2
 
 # Example structure and placeholder for parsers
 def example(log: LogReceipt, tx_hash: str, w3: Web3) -> SwapRecord | None : return None
@@ -40,7 +41,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
-        "Parser": example
+        "Parser": uniswap_v2
     },
 
     "Uniswap V3": {
