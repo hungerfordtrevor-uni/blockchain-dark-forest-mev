@@ -28,7 +28,6 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
 
         sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
-        print(sender, to_address)
 
         swap: SwapRecord = {
             'amount_in': amount_in,
@@ -48,5 +47,6 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
 
         return swap
 
-    except:
+    except Exception as e:
+        print(f'[x] Error parsing uniswap_v2: {e}')
         return None
