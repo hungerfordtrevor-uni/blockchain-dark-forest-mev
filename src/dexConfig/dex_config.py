@@ -5,7 +5,7 @@ from web3.types import LogReceipt
 from src.dexConfig import DexConfig, SwapRecord
 
 # Example structure and placeholder for parsers
-def example(log: LogReceipt, tx_hash: str, pool: str) -> SwapRecord | None : return None
+def example(log: LogReceipt, tx_hash: str, w3: Web3) -> SwapRecord | None : return None
 
 # The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
