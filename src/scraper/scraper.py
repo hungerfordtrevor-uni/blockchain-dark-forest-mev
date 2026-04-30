@@ -23,7 +23,6 @@ def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool = False):
         token1: str
         fee: int
     """
-    print(f"Getting pair tokens for {pair_address}")
     pair_contract = w3.eth.contract(address=w3.to_checksum_address(pair_address), abi=abi)
     token0 = pair_contract.functions.token0().call()
     token1 = pair_contract.functions.token1().call()

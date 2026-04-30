@@ -30,8 +30,8 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
         swap: SwapRecord = {
-            'amount_in': amount_in,
-            'amount_out': amount_out,
+            'amount_in': str(amount_in),
+            'amount_out': str(amount_out),
             'direction': direction,
             'fee_tier': 'v2',
             'pair_address': log['address'],
@@ -40,8 +40,8 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             'to_address': to_address,
             'token0': token0,
             'token1': token1,
-            'token_in': token_in,
-            'token_out': token_out,
+            'token_in': str(token_in),
+            'token_out': str(token_out),
             'tx_hash': tx_hash
         }
 
