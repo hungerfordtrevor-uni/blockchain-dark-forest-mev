@@ -206,7 +206,7 @@ def fetch_and_store_swaps_for_block(
                 print(f"[+] Found swap log in tx {tx_hash}")
 
                 # Action based on protocol
-                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
+                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, receipt['transactionHash'].hex(), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
                 if swap is None:
                     # Could not parse
                     if pool['protocol'] == 'uniswap_v2':

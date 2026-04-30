@@ -113,8 +113,6 @@ class MEVDatabase:
 
     def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
-        print("Attempting to insert swaps. Values:")
-        print(tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
