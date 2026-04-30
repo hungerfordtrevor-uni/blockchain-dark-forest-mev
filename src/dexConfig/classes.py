@@ -70,6 +70,7 @@ class SwapParser(Protocol):
         log:      LogReceipt,
         tx_hash:  str,
         w3:       Web3,
+        abi:      list[AbiEntry],
     ) -> SwapRecord | None:
         ...
 

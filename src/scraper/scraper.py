@@ -1,10 +1,7 @@
 from typing import overload
 from ens.ens import HexBytes
-from eth_utils import address
 from web3 import Web3
-from eth_abi.abi import decode
 from src.database import MEVDatabase
-from src.parsers import is_dex_allowed
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 
 
@@ -209,7 +206,7 @@ def fetch_and_store_swaps_for_block(
                 print(f"[+] Found swap log in tx {tx_hash}")
 
                 # Action based on protocol
-                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), w3)
+                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
                 if swap is None:
                     # Could not parse
                     # print(f"!! Error parsing log !!: Protocol: {pool['protocol']}")

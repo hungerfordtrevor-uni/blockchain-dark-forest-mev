@@ -2,11 +2,11 @@
 from web3 import Web3
 from web3.types import LogReceipt
 
-from src.dexConfig import DexConfig, SwapRecord
+from src.dexConfig import DexConfig, SwapRecord, AbiEntry
 from src.transformers import uniswap_v2
 
 # Example structure and placeholder for parsers
-def example(log: LogReceipt, tx_hash: str, w3: Web3) -> SwapRecord | None : return None
+def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None : return None
 
 # The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
