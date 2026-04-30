@@ -2,14 +2,15 @@
 from web3 import Web3
 from web3.types import LogReceipt
 
-from src.dexConfig import DexConfig, SwapRecord
+from src.dexConfig import DexConfig, SwapRecord, AbiEntry
+from src.transformers import uniswap_v2
 
 # Example structure and placeholder for parsers
-def example(log: LogReceipt, tx_hash: str, pool: str) -> SwapRecord | None : return None
+def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None : return None
 
 # The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
-    "Uniswap V2": {
+    "uniswap_v2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
         "Version":  "v2",
@@ -40,10 +41,10 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
-        "Parser": example
+        "Parser": uniswap_v2
     },
 
-    "Uniswap V3": {
+    "uniswap_v3": {
         "Keccak": Web3.keccak(
             text="Swap(address,address,int256,int256,uint160,uint128,int24)"
         ).hex(),

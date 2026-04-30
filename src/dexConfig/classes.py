@@ -1,5 +1,6 @@
 from typing import Callable, List, Protocol, TypedDict, NotRequired
 
+from web3 import Web3
 from web3.types import LogReceipt
 
 # These are classes for the allowed dict data and ensures dicts are typed for
@@ -68,7 +69,8 @@ class SwapParser(Protocol):
         self,
         log:      LogReceipt,
         tx_hash:  str,
-        pool:     str,
+        w3:       Web3,
+        abi:      list[AbiEntry],
     ) -> SwapRecord | None:
         ...
 

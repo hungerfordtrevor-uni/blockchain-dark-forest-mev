@@ -205,9 +205,9 @@ class MEVDatabase:
         if row is not None:
             p: pool = {
                 'exists': True,
-                'pool_address': row['pool_address'],
-                'protocol': row['protocol'],
-                'fee_tier': row['fee_tier']
+                'pool_address': row[0],
+                'protocol': row[1],
+                'fee_tier': row[2]
                 }
         else:
             p: pool = {

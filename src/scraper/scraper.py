@@ -1,10 +1,7 @@
 from typing import overload
 from ens.ens import HexBytes
-from eth_utils import address
 from web3 import Web3
-from eth_abi.abi import decode
 from src.database import MEVDatabase
-from src.parsers import is_dex_allowed
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 
 
@@ -26,7 +23,6 @@ def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool = False):
         token1: str
         fee: int
     """
-    print(f"Getting pair tokens for {pair_address}")
     pair_contract = w3.eth.contract(address=w3.to_checksum_address(pair_address), abi=abi)
     token0 = pair_contract.functions.token0().call()
     token1 = pair_contract.functions.token1().call()
@@ -209,10 +205,11 @@ def fetch_and_store_swaps_for_block(
                 print(f"[+] Found swap log in tx {tx_hash}")
 
                 # Action based on protocol
-                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), pool['pool_address'])
+                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, receipt['transactionHash'].hex(), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
                 if swap is None:
                     # Could not parse
-                    # print(f"!! Error parsing log !!: Protocol: {pool['protocol']}")
+                    if pool['protocol'] == 'uniswap_v2':
+                        print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                     continue
 
                 # Insert parsed swap
