@@ -209,7 +209,8 @@ def fetch_and_store_swaps_for_block(
                 swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
                 if swap is None:
                     # Could not parse
-                    # print(f"!! Error parsing log !!: Protocol: {pool['protocol']}")
+                    if pool['protocol'] == 'uniswap_v2':
+                        print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                     continue
 
                 # Insert parsed swap

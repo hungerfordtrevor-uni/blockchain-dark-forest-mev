@@ -10,7 +10,7 @@ def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> Swa
 
 # The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
-    "Uniswap V2": {
+    "uniswap_v2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
         "Version":  "v2",
@@ -44,7 +44,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
         "Parser": uniswap_v2
     },
 
-    "Uniswap V3": {
+    "uniswap_v3": {
         "Keccak": Web3.keccak(
             text="Swap(address,address,int256,int256,uint160,uint128,int24)"
         ).hex(),
