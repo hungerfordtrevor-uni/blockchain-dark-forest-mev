@@ -113,9 +113,11 @@ def is_DEX_from_this_factory(
     """
     Checks whether a particular pool / DEX came from this factory.
     """
-    print(f"Checking if DEX {pair_address} is from factory: {factory_address}")
     # Load the factory
-    factory = w3.eth.contract(address = w3.to_checksum_address(factory_address), abi = factory_abi)
+    try:
+        factory = w3.eth.contract(address = w3.to_checksum_address(factory_address), abi = factory_abi)
+    except:
+        return False
 
     # Check for DEX
     match factory_abi[0]['name']:
@@ -160,7 +162,6 @@ def fetch_and_store_swaps_for_block(
 
 
             if len(log['topics']) < 3:
-                #print(f"[!] Swap log in tx {tx_hash} did not have enough topics")
                 continue
 
             try:
@@ -175,44 +176,33 @@ def fetch_and_store_swaps_for_block(
 
                         # Process for v2 structure
                         if data['Version'] == 'v2':
-                            print('check if v2')
                             # Load token0 and token1 based on this item
                             token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
                             
                             # Check if the DEX was created by one of the factory
                             for ftry in data['Factories']:
-                                print('is_DEX_from_fractory')
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
-                                    print('yes')
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
                                     pool['exists'] = True
                                     pool['protocol'] = protocol
-                                else:
-                                    print('no')
                             
                         # Process for v3 structure
                         elif data['Version'] == 'v3':
-                            print('check if v3')
                             # Load token0 and token1 based on this item
                             token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
                             # Check if the DEX was created by one of the factory
                             for ftry in data['Factories']:
-                                print('is_DEX_from_fractory')
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
-                                    print('yes')
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
                                     pool['exists'] = True
                                     pool['fee_tier'] = str(fee)
                                     pool['protocol'] = protocol
-                                else:
-                                    print('no')
 
                 # Late check if pool was found (and added)
                 if not pool['exists']:
-                    print("Transaction not in allowed pools")
                     continue
 
                 # Print found swap log
