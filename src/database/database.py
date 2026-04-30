@@ -1,7 +1,14 @@
 import sqlite3
+from typing import TypedDict
 
 DB_NAME = "mev_data.db"
 
+
+class pool(TypedDict):
+    exists: bool
+    pool_address: str
+    protocol: str
+    fee_tier: str
 
 class MEVDatabase:
     """
@@ -55,6 +62,8 @@ class MEVDatabase:
                 token_out TEXT,
                 amount_in TEXT,
                 amount_out TEXT,
+                protocol TEXT,
+                direction TEXT,
                 fee_tier TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
@@ -67,6 +76,15 @@ class MEVDatabase:
                 token0 TEXT,
                 token1 TEXT,
                 fee_tier TEXT
+            )
+        ''')
+
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS tokens (
+                address     TEXT PRIMARY KEY,
+                symbol      TEXT,
+                decimals    INTEGER,
+                is_verified INTEGER DEFAULT 0
             )
         ''')
 
@@ -94,12 +112,12 @@ class MEVDatabase:
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
-                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str):
+                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
         cursor = self.conn.cursor()
         cursor.execute('''
-            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier))
+            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
@@ -108,6 +126,14 @@ class MEVDatabase:
             INSERT OR IGNORE INTO pools (pool_address, protocol, token0, token1, fee_tier)
             VALUES (?, ?, ?, ?, ?)
         ''', (pool_address, protocol, token0, token1, fee_tier))
+        self.conn.commit()
+
+    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int):
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            INSERT OR IGNORE INTO tokens (address, symbol, decimals, is_verified)
+            VALUES (?, ?, ?, ?)
+        ''', (address, symbol, decimals, is_verified))
         self.conn.commit()
 
         # ==========================================
@@ -151,6 +177,47 @@ class MEVDatabase:
         if not tx_hashes:
             print(f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
+
+    def get_pool(self, pool_address: str) -> pool:
+        """
+        Returns a dict with all the pool info. Always check if the value of key "exists" is True
+        before reading the pool address or other values
+
+        Returns:
+            TypedDict {
+                'exists': bool,
+                'pool_address': str,
+                'protocol': str,
+                'fee_tier': str
+                }
+        """
+        cursor = self.conn.cursor()
+
+        cursor.execute('''
+            SELECT pool_address, protocol, fee_tier
+            FROM pools
+            WHERE pool_address = ?
+            LIMIT 1
+        ''', (pool_address,))
+
+        row = cursor.fetchone()
+
+        if row is not None:
+            p: pool = {
+                'exists': True,
+                'pool_address': row['pool_address'],
+                'protocol': row['protocol'],
+                'fee_tier': row['fee_tier']
+                }
+        else:
+            p: pool = {
+                'exists': False,
+                'pool_address': '',
+                'protocol': '',
+                'fee_tier': ''
+                }
+
+        return p
 
     # ==========================================
     # U - UPDATE

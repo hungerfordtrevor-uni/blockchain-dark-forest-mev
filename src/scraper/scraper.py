@@ -1,41 +1,39 @@
+from typing import overload
+from ens.ens import HexBytes
+from eth_utils import address
 from web3 import Web3
-from web3.types import TxData
 from eth_abi.abi import decode
-from yaml import add_multi_constructor
-
 from src.database import MEVDatabase
 from src.parsers import is_dex_allowed
+from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 
-# This is the unique identifier (hash) for the Uniswap V2 Swap event.
-# We generate it by hashing the event signature.
-# Later, we compare this against log.topics[0] to detect swap events.
-UNISWAP_V2_SWAP_TOPIC = Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex()
-UNISWAP_V2_DEX_NAME = "uniswap v2"
 
-UNISWAP_V2_PAIR_ABI = [
-    {
-        "constant": True,
-        "inputs": [],
-        "name": "token0",
-        "outputs": [{"name": "", "type": "address"}],
-        "stateMutability": "view",
-        "type": "function"
-    },
-    {
-        "constant": True,
-        "inputs": [],
-        "name": "token1",
-        "outputs": [{"name": "", "type": "address"}],
-        "stateMutability": "view",
-        "type": "function"
-    }
-]
+@overload
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry]) -> tuple[str, str]: ...
+@overload
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool) -> tuple[str, str, int]: ...
+def get_pair_tokens(w3, pair_address, abi: list[AbiEntry], v3: bool = False):
+    """
+    Get the pair tokens from a DEX
 
-def get_pair_tokens(w3, pair_address):
-    pair_contract = w3.eth.contract(address=pair_address, abi=UNISWAP_V2_PAIR_ABI)
+    Args:
+        w3: connector / transformer for the blockchain
+        pair_address: hex address of the DEX
+        abi: structure of the request in the contract which w3 converts into binary
+
+    Returns:
+        token0: str
+        token1: str
+        fee: int
+    """
+    print(f"Getting pair tokens for {pair_address}")
+    pair_contract = w3.eth.contract(address=w3.to_checksum_address(pair_address), abi=abi)
     token0 = pair_contract.functions.token0().call()
     token1 = pair_contract.functions.token1().call()
-    return token0, token1
+    if not v3:
+        return token0, token1
+    fee = pair_contract.functions.fee().call()
+    return token0, token1, fee
 
 def get_block_by_timestamp(w3, target_timestamp):
     # Tim's binary search idea to save API calls
@@ -86,6 +84,10 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
     ## Process transactions
     if transactions is not None and number is not None:
         for tx in transactions:
+            # Mostly for LSP errors, but also type safety
+            if isinstance(tx, HexBytes):
+                continue
+
             # normalize gas to gwei to make it readable
             gas_price = tx.get('gasPrice', 0) / 10**9
     
@@ -95,11 +97,42 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
             if tx_hash is not None and tx_from is not None and tx_to is not None:
                 conn.insert_transaction(tx_hash.hex(), number, tx_from, tx_to, tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0))
 
+@overload
+def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str) -> bool: ...
+@overload
+def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str, fee: int) -> bool: ...
+def is_DEX_from_this_factory(
+    w3: Web3,
+    pair_address: str,
+    factory_address: str,
+    factory_abi: list[FactoryAbiEntry],
+    tokenA: str,
+    tokenB: str,
+    fee: int = 0
+) -> bool:
+    """
+    Checks whether a particular pool / DEX came from this factory.
+    """
+    # Load the factory
+    try:
+        factory = w3.eth.contract(address = w3.to_checksum_address(factory_address), abi = factory_abi)
+    except:
+        return False
+
+    # Check for DEX
+    match factory_abi[0]['name']:
+        case "getPair":
+            return factory.functions.getPair(tokenA, tokenB).call() == pair_address
+        case "getPool":
+            return factory.functions.getPool(tokenA, tokenB, fee).call() == pair_address
+
+    return False
+
+
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
-    block_number: int,
-    config_path: str = "config.yaml",
+    block_number: int
 ):
     """
     For a given block:
@@ -108,9 +141,6 @@ def fetch_and_store_swaps_for_block(
     - Inspect logs to find Uniswap V2 swap events
     - Decode swap values and store them in the database
     """
-    if not is_dex_allowed(UNISWAP_V2_DEX_NAME, config_path):
-        print(f"[-] Skipping swap extraction for {UNISWAP_V2_DEX_NAME}: not enabled in config")
-        return 0
 
     tx_hashes = conn.get_transactions_for_block(block_number)
 
@@ -130,93 +160,82 @@ def fetch_and_store_swaps_for_block(
             if not log['topics']:
                 continue
 
-            if log['topics'][0].hex() != UNISWAP_V2_SWAP_TOPIC:
-                continue
-
-            print(f"[+] Found swap log in tx {tx_hash}")
 
             if len(log['topics']) < 3:
-                print(f"[!] Swap log in tx {tx_hash} did not have enough topics")
                 continue
 
             try:
-                decoded = decode(
-                    ['uint256', 'uint256', 'uint256', 'uint256'],
-                    bytes(log['data'])
-                )
+                # Check if pool exists
+                pool = conn.get_pool(log['address'])
+                if not pool['exists']:
+                    # Cycle through allowed DEX protocols to check if it is allowed
+                    for protocol, data in DEX_CONFIG.items():
+                        # If the swap does not match the protocol, go to next item
+                        if not log['topics'][0].hex() == data['Keccak']:
+                            continue
 
-                amount0_in, amount1_in, amount0_out, amount1_out = decoded
+                        # Process for v2 structure
+                        if data['Version'] == 'v2':
+                            # Load token0 and token1 based on this item
+                            token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
+                            
+                            # Check if the DEX was created by one of the factory
+                            for ftry in data['Factories']:
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
+                                    # Update this pool into the pools list
+                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
+                                    pool['exists'] = True
+                                    pool['protocol'] = protocol
+                            
+                        # Process for v3 structure
+                        elif data['Version'] == 'v3':
+                            # Load token0 and token1 based on this item
+                            token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
-                amount_in = amount0_in if amount0_in > 0 else amount1_in
-                amount_out = amount0_out if amount0_out > 0 else amount1_out
+                            # Check if the DEX was created by one of the factory
+                            for ftry in data['Factories']:
+                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
+                                    # Update this pool into the pools list
+                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
+                                    pool['exists'] = True
+                                    pool['fee_tier'] = str(fee)
+                                    pool['protocol'] = protocol
 
-                token0, token1 = get_pair_tokens(w3, log['address'])
+                # Late check if pool was found (and added)
+                if not pool['exists']:
+                    continue
 
-                token_in = token0 if amount0_in > 0 else token1
-                token_out = token0 if amount0_out > 0 else token1
+                # Print found swap log
+                print(f"[+] Found swap log in tx {tx_hash}")
 
-                sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
-                to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
+                # Action based on protocol
+                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, str(receipt['transactionHash']), pool['pool_address'])
+                if swap is None:
+                    # Could not parse
+                    # print(f"!! Error parsing log !!: Protocol: {pool['protocol']}")
+                    continue
 
+                # Insert parsed swap
                 conn.insert_swap(
-                        tx_hash=tx_hash,
-                        pair_address=log['address'],
-                        sender=sender,
-                        to_address=to_address,
-                        token0=token0,
-                        token1=token1,
-                        token_in=token_in,
-                        token_out=token_out,
-                        amount_in=str(amount_in),
-                        amount_out=str(amount_out),
-                        fee_tier='v2'
-                        )
+                    tx_hash=swap['tx_hash'],
+                    pair_address=swap['pair_address'],
+                    sender=swap['sender'],
+                    to_address=swap['to_address'],
+                    token0=swap['token0'],
+                    token1=swap['token1'],
+                    token_in=swap['token_in'],
+                    token_out=swap['token_out'],
+                    amount_in=swap['amount_in'],
+                    amount_out=swap['amount_out'],
+                    fee_tier=swap['fee_tier'],
+                    protocol=swap.get('protocol', 'unknown'),
+                    direction=swap['direction']
+                    )
 
-                #####    Keeping old insert for future review. Do we need amount0_in etc, or   ######
-                #####    should this become a computed field for buy/sell?                     ######
-                #cursor.execute('''
-                #    INSERT OR IGNORE INTO uniswap_swaps (
-                #        tx_hash,
-                #        log_index,
-                #        pair_address,
-                #        sender,
-                #        to_address,
-                #        token0,
-                #        token1,
-                #        token_in,
-                #        token_out,
-                #        amount0_in,
-                #        amount1_in,
-                #        amount0_out,
-                #        amount1_out,
-                #        amount_in,
-                #        amount_out,
-                #        fee_tier
-                #    )
-                #    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                #''', (
-                #    tx_hash,
-                #    log.logIndex,
-                #    log.address,
-                #    sender,
-                #    to_address,
-                #    token0,
-                #    token1,
-                #    token_in,
-                #    token_out,
-                #    str(amount0_in),
-                #    str(amount1_in),
-                #    str(amount0_out),
-                #    str(amount1_out),
-                #    str(amount_in),
-                #    str(amount_out),
-                #    'v2'
-                #))
-#
                 swaps_found += 1
 
             except Exception as e:
-                print(f"\n[!] Failed to decode swap log in tx {tx_hash}: {e}")
+                print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
                 continue
 
     return swaps_found
@@ -227,7 +246,6 @@ def process_block_range(
     conn,
     start_block,
     end_block,
-    config_path: str = "config.yaml",
     max_blocks: int | None = None,
 ):
     """
@@ -242,7 +260,7 @@ def process_block_range(
         print_block_progress(i, total_blocks, block_number)
         
         fetch_and_store_block(w3, conn, block_number)
-        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number, config_path)
+        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
         total_swaps_found += swaps_found
 
     print()  # move to next line after progress bar finishes

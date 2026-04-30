@@ -8,6 +8,8 @@ import src.database as db
 import src.parsers as parse
 import src.scraper as sc
 from src.parsers.date_parsers import parse_date
+from web3 import Web3
+from src.credentials import Credentials
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -122,7 +124,7 @@ def validate_args(args) -> str:
         sys.exit(1)
 
     if args.max_blocks is not None and args.max_blocks <= 0:
-        print("âŒ --max-blocks must be greater than 0.")
+        print("--max-blocks must be greater than 0.")
         sys.exit(1)
 
     return valid_dates
@@ -167,8 +169,6 @@ def main():
 
     # A known block with a swap is test_block = 10642737, if needed
 
-    from web3 import Web3
-    from src.credentials import Credentials
 
     try:
         creds = Credentials()
