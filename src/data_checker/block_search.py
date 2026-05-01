@@ -1,3 +1,5 @@
+from datetime import datetime
+
 def get_block_by_timestamp(w3, target_timestamp):
     """
     Use binary search to find the block number closest to the target timestamp.
@@ -12,7 +14,7 @@ def get_block_by_timestamp(w3, target_timestamp):
     """
     print(f"[*] Running binary search for timestamp {target_timestamp}...")
     low = 0
-    high = w3.eth.get_block_number()
+    high = w3.eth.block_number
 
     while low <= high:
         mid = (low + high) // 2
@@ -25,7 +27,7 @@ def get_block_by_timestamp(w3, target_timestamp):
         else:
             high = mid - 1
 
-    return low
+    return max(high, 0)
 
 
 def get_block_range_for_dates(w3, start_date, end_date):
@@ -40,6 +42,13 @@ def get_block_range_for_dates(w3, start_date, end_date):
     TODO:
         Enable this function once Web3 connection is configured in the main workflow.
     """
-    raise NotImplementedError(
-        # Web3 block range resolution not yet enabled. Use local DB lookup for now.
-    )
+    if start_date > end_date:
+        raise ValueError("start_date must be before end_date")
+    
+    start_ts = int(start_date.timestamp())
+    end_ts = int(end_date.timestamp())
+
+    start_block = get_block_by_timestamp(w3, start_ts)
+    end_block = get_block_by_timestamp(w3, end_ts)
+
+    return start_block, end_block
