@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 
 import argparse
+import datetime
 import sys
 import dateutil as du
 import src.database as db
 import src.parsers as parse
-from src.parsers.date_parsers import is_date_valid, parse_date
+import src.scraper as sc
+from src.parsers.date_parsers import parse_date
+from web3 import Web3
+from src.credentials import Credentials
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -54,6 +58,11 @@ def parse_args():
         "--refresh-data",
         action="store_true",
         help="Force re-fetching blockchain data even if cached locally",
+    )
+    parser.add_argument(
+        "--max-blocks",
+        type=int,
+        help="Maximum number of blocks to process from the selected range",
     )
 
     return parser.parse_args()
@@ -114,6 +123,10 @@ def validate_args(args) -> str:
         )
         sys.exit(1)
 
+    if args.max_blocks is not None and args.max_blocks <= 0:
+        print("--max-blocks must be greater than 0.")
+        sys.exit(1)
+
     return valid_dates
 
 def main():
@@ -124,8 +137,8 @@ def main():
     print("\n=== MEV Detector Configuration ===")
 
     # Initialize variables.
-    start_date = 0
-    end_date = 0
+    start_date = datetime.datetime.now()
+    end_date = datetime.datetime.now()
 
     match datetype:
         case "date_from":
@@ -146,14 +159,59 @@ def main():
 
     print(f"Export CSV: {'Yes' if args.export_csv else 'No'}")
     print(f"Refresh data: {'Yes' if args.refresh_data else 'No'}")
+    print(f"Max blocks: {args.max_blocks if args.max_blocks is not None else 'All'}")
 
     print("\n[ :) ] CLI arguments parsed successfully.")
     print("[ :| ] Data extraction and analysis will be triggered in later sprints.\n")
 
     # Load the database
-    conn = db.setup_database()
+    conn = db.MEVDatabase()
 
-    # Check database for date range 
+    # A known block with a swap is test_block = 10642737, if needed
+
+
+    try:
+        creds = Credentials()
+    except Exception as e:
+        print(f"[!] Failed to load credentials: {e}")
+        conn.close()
+        return
+
+    print(f"[*] Using provider: {creds.provider}")
+
+    w3 = Web3(Web3.HTTPProvider(creds.url))
+
+    if not w3.is_connected():
+        print("[!] Failed to connect to Web3")
+        conn.close()
+        return
+
+    latest_block = w3.eth.block_number
+    print(f"Latest block: {latest_block}")
+
+    # Convert the chosen dates into Unix timestamps
+    start_timestamp = int(start_date.timestamp())
+    end_timestamp = int(end_date.timestamp())
+
+    print(f"[*] Finding block range for {start_date} to {end_date}...")
+
+    start_block = sc.get_block_by_timestamp(w3, start_timestamp)
+    end_block = sc.get_block_by_timestamp(w3, end_timestamp)
+
+    print(f"[*] Start block: {start_block}")
+    print(f"[*] End block:   {end_block}")
+
+    if start_block > end_block:
+        print("[!] Start block is after end block. Nothing to process.")
+        conn.close()
+        return
+
+    sc.process_block_range(w3, conn, start_block, end_block, max_blocks=args.max_blocks)
+
+    conn.close()
+    print("[+] Finished processing requested date range.")
+
+    # Check database for date range
 
     # If not complete / missing, request data for date range
 

@@ -5,6 +5,13 @@
   "required": ["credentials"],
   "additionalProperties": false,
   "properties": {
+    "allowed-dexes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["uniswap"]
+      }
+    },
     "credentials": {
       "type": "array",
       "description": "List of API endpoint credentials and associated rate limits. This must be an allowed provider for the mev tool to correctly work",

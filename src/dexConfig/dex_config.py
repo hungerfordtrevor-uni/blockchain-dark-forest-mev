@@ -1,0 +1,88 @@
+
+from web3 import Web3
+from web3.types import LogReceipt
+
+from src.dexConfig import DexConfig, SwapRecord, AbiEntry
+from src.transformers import uniswap_v2
+
+# Example structure and placeholder for parsers
+def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None : return None
+
+# The big config for all allowed DEXs and linking the custom parser to them
+DEX_CONFIG: dict[str, DexConfig] = {
+    "uniswap_v2": {
+        "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
+        "Protocol": "uniswap_v2",
+        "Version":  "v2",
+        "Factories": [
+            "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
+        ],
+        "FactoryAbi": [
+            {
+                "name": "getPair",
+                "type": "function",
+                "inputs": [
+                    {"name": "tokenA", "type": "address"},
+                    {"name": "tokenB", "type": "address"},
+                ],
+                "outputs": [{"name": "pair", "type": "address"}],
+                "stateMutability": "view",
+            }
+        ],
+        "PairAbi": [
+            {
+                "name": "token0", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+            {
+                "name": "token1", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+        ],
+        "Parser": uniswap_v2
+    },
+
+    "uniswap_v3": {
+        "Keccak": Web3.keccak(
+            text="Swap(address,address,int256,int256,uint160,uint128,int24)"
+        ).hex(),
+        "Protocol": "uniswap_v3",
+        "Version":  "v3",
+        "Factories": [
+            "0x1F98431c8aD98523631AE4a59f267346ea31F984",
+        ],
+        "FactoryAbi": [
+            {
+                "name": "getPool",
+                "type": "function",
+                "inputs": [
+                    {"name": "tokenA", "type": "address"},
+                    {"name": "tokenB", "type": "address"},
+                    {"name": "fee",    "type": "uint24"},
+                ],
+                "outputs": [{"name": "pool", "type": "address"}],
+                "stateMutability": "view",
+            }
+        ],
+        "PairAbi": [
+            {
+                "name": "token0", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+            {
+                "name": "token1", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+            {
+                "name": "fee", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "uint24"}],
+                "stateMutability": "view", "constant": True,
+            },
+        ],
+        "Parser": example
+    },
+}
