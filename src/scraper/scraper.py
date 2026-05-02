@@ -291,11 +291,13 @@ def fetch_and_store_swaps_for_block(
                     cache_token_symbol(w3, conn, token0)
                     cache_token_symbol(w3, conn, token1)
 
-                # Print found swap log
-                print(f"[+] Found swap log in tx {tx_hash}")
-
                 # Action based on protocol
-                swap = DEX_CONFIG[pool['protocol']]['Parser'](log, receipt['transactionHash'].hex(), w3, DEX_CONFIG[pool['protocol']]['PairAbi'])
+                protocol_config = DEX_CONFIG[pool['protocol']]
+                print(
+                    f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
+                    f"swap log in tx {tx_hash}"
+                )
+                swap = protocol_config['Parser'](log, receipt['transactionHash'].hex(), w3, protocol_config['PairAbi'])
                 if swap is None:
                     # Could not parse
                     if pool['protocol'] == 'uniswap_v2':
