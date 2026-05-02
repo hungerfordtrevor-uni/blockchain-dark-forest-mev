@@ -1,0 +1,80 @@
+import unittest
+from unittest.mock import MagicMock
+
+from eth_abi.abi import encode
+
+from src.transformers.uniswap_v3 import uniswap_v3
+
+
+class Topic:
+    def __init__(self, value: str):
+        self.value = value
+
+    def hex(self):
+        return self.value
+
+
+class TestUniswapV3Parser(unittest.TestCase):
+    def make_w3(self):
+        pool_contract = MagicMock()
+        pool_contract.functions.token0.return_value.call.return_value = "0x0000000000000000000000000000000000000001"
+        pool_contract.functions.token1.return_value.call.return_value = "0x0000000000000000000000000000000000000002"
+        pool_contract.functions.fee.return_value.call.return_value = 500
+
+        w3 = MagicMock()
+        w3.to_checksum_address.side_effect = lambda address: address
+        w3.eth.contract.return_value = pool_contract
+        return w3
+
+    def make_log(self, amount0: int, amount1: int):
+        return {
+            "address": "0x0000000000000000000000000000000000000003",
+            "topics": [
+                Topic("0xswap"),
+                Topic("0x" + "0" * 24 + "0000000000000000000000000000000000000004"),
+                Topic("0x" + "0" * 24 + "0000000000000000000000000000000000000005"),
+            ],
+            "data": encode(
+                ['int256', 'int256', 'uint160', 'uint128', 'int24'],
+                [amount0, amount1, 1, 2, 3],
+            ),
+        }
+
+    def test_parses_token0_in_swap(self):
+        swap = uniswap_v3(self.make_log(100, -90), "0xtx", self.make_w3(), [])
+
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["amount_in"], "100")
+        self.assertEqual(swap["amount_out"], "90")
+        self.assertEqual(swap["token_in"], "0x0000000000000000000000000000000000000001")
+        self.assertEqual(swap["token_out"], "0x0000000000000000000000000000000000000002")
+        self.assertEqual(swap["fee_tier"], "500")
+        self.assertEqual(swap["protocol"], "uniswap_v3")
+        self.assertEqual(swap["direction"], "right")
+
+    def test_parses_token1_in_swap(self):
+        swap = uniswap_v3(self.make_log(-90, 100), "0xtx", self.make_w3(), [])
+
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["amount_in"], "100")
+        self.assertEqual(swap["amount_out"], "90")
+        self.assertEqual(swap["token_in"], "0x0000000000000000000000000000000000000002")
+        self.assertEqual(swap["token_out"], "0x0000000000000000000000000000000000000001")
+        self.assertEqual(swap["direction"], "left")
+
+    def test_returns_none_for_invalid_amount_direction(self):
+        swap = uniswap_v3(self.make_log(100, 90), "0xtx", self.make_w3(), [])
+
+        self.assertIsNone(swap)
+
+    def test_returns_none_when_pool_contract_lookup_fails(self):
+        w3 = self.make_w3()
+        w3.eth.contract.side_effect = Exception("pool lookup failed")
+
+        swap = uniswap_v3(self.make_log(100, -90), "0xtx", w3, [])
+
+        self.assertIsNone(swap)
+
+
+if __name__ == "__main__":
+    unittest.main()
