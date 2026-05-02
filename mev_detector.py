@@ -206,6 +206,36 @@ def main():
         conn.close()
         return
 
+    requested_end_block = end_block
+    if args.max_blocks is not None:
+        requested_end_block = min(end_block, start_block + args.max_blocks - 1)
+
+    data_check = conn.check_block_data_complete(
+        start_timestamp,
+        end_timestamp,
+        expected_start_block=start_block,
+        expected_end_block=requested_end_block,
+    )
+    if data_check["complete"] and not args.refresh_data:
+        print(
+            "[+] Database already contains the complete requested block range "
+            f"({data_check['stored_block_count']} blocks)."
+        )
+        conn.close()
+        return
+
+    if not data_check["complete"]:
+        missing_count = len(data_check["missing_blocks"])
+        print(
+            "[*] Database is missing requested block data: "
+            f"{data_check['stored_block_count']}/"
+            f"{data_check['expected_block_count']} blocks stored."
+        )
+        if missing_count:
+            preview = data_check["missing_blocks"][:10]
+            suffix = "..." if missing_count > len(preview) else ""
+            print(f"[*] Missing blocks ({missing_count}): {preview}{suffix}")
+
     sc.process_block_range(w3, conn, start_block, end_block, max_blocks=args.max_blocks)
 
     conn.close()
