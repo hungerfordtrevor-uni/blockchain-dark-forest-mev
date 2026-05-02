@@ -6,6 +6,20 @@ from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.parsers.config_parsers import is_dex_allowed
 
 
+# Keeps track of warnings we have already printed, so we do not print the same
+# missing-chain message for every block.
+_unsupported_chain_warnings: set[tuple[str, int]] = set()
+
+
+def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
+    warning_key = (protocol, chain_id)
+    if warning_key in _unsupported_chain_warnings:
+        return
+
+    print(f"[!] Skipping {protocol} on chain {chain_id}: no factories configured for this chain.")
+    _unsupported_chain_warnings.add(warning_key)
+
+
 @overload
 def get_pair_tokens(w3, pair_address, abi: list[AbiEntry]) -> tuple[str, str]: ...
 @overload
@@ -149,6 +163,8 @@ def fetch_and_store_swaps_for_block(
     if not enabled_dex_config:
         return 0
 
+    # This is the network we are connected to, for example:
+    # 1 = Ethereum mainnet, 11155111 = Sepolia.
     chain_id = w3.eth.chain_id
     tx_hashes = conn.get_transactions_for_block(block_number)
 
@@ -182,8 +198,10 @@ def fetch_and_store_swaps_for_block(
                         if not log['topics'][0].hex() == data['Keccak']:
                             continue
 
+                        # Only use factories that belong to the chain we are reading from.
                         factories = data['FactoriesByChain'].get(chain_id, [])
                         if not factories:
+                            warn_if_chain_has_no_factories(protocol, chain_id)
                             continue
 
                         # Process for v2 structure
