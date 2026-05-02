@@ -54,6 +54,18 @@ def get_token_symbol(w3: Web3, token_address: str) -> str | None:
     return symbol or None
 
 
+def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
+    """
+    Store a token symbol when it can be resolved, without blocking scraping.
+    """
+    symbol = get_token_symbol(w3, token_address)
+    if symbol is None:
+        return None
+
+    conn.insert_token(token_address, symbol, 0, 0)
+    return symbol
+
+
 @overload
 def get_pair_tokens(w3, pair_address, abi: list[AbiEntry]) -> tuple[str, str]: ...
 @overload
@@ -248,6 +260,8 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
+                                    cache_token_symbol(w3, conn, token0)
+                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['protocol'] = protocol
                             
@@ -261,6 +275,8 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
+                                    cache_token_symbol(w3, conn, token0)
+                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['fee_tier'] = str(fee)
                                     pool['protocol'] = protocol
