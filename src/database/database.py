@@ -8,6 +8,8 @@ class pool(TypedDict):
     exists: bool
     pool_address: str
     protocol: str
+    token0: str
+    token1: str
     fee_tier: str
 
 class MEVDatabase:
@@ -188,13 +190,15 @@ class MEVDatabase:
                 'exists': bool,
                 'pool_address': str,
                 'protocol': str,
+                'token0': str,
+                'token1': str,
                 'fee_tier': str
                 }
         """
         cursor = self.conn.cursor()
 
         cursor.execute('''
-            SELECT pool_address, protocol, fee_tier
+            SELECT pool_address, protocol, token0, token1, fee_tier
             FROM pools
             WHERE pool_address = ?
             LIMIT 1
@@ -207,13 +211,17 @@ class MEVDatabase:
                 'exists': True,
                 'pool_address': row[0],
                 'protocol': row[1],
-                'fee_tier': row[2]
+                'token0': row[2],
+                'token1': row[3],
+                'fee_tier': row[4]
                 }
         else:
             p: pool = {
                 'exists': False,
                 'pool_address': '',
                 'protocol': '',
+                'token0': '',
+                'token1': '',
                 'fee_tier': ''
                 }
 

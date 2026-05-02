@@ -11,6 +11,18 @@ from src.parsers.config_parsers import is_dex_allowed
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
 
 
+ERC20_SYMBOL_ABI: list[AbiEntry] = [
+    {
+        "name": "symbol",
+        "type": "function",
+        "inputs": [],
+        "outputs": [{"name": "", "type": "string"}],
+        "stateMutability": "view",
+        "constant": True,
+    }
+]
+
+
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     warning_key = (protocol, chain_id)
     if warning_key in _unsupported_chain_warnings:
@@ -18,6 +30,40 @@ def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
 
     print(f"[!] Skipping {protocol} on chain {chain_id}: no factories configured for this chain.")
     _unsupported_chain_warnings.add(warning_key)
+
+
+def get_token_symbol(w3: Web3, token_address: str) -> str | None:
+    """
+    Look up the ERC-20 symbol for a token contract address.
+    Returns None when the address cannot be checked or the contract does not
+    expose a usable symbol.
+    """
+    try:
+        token_contract = w3.eth.contract(
+            address=w3.to_checksum_address(token_address),
+            abi=ERC20_SYMBOL_ABI,
+        )
+        symbol = token_contract.functions.symbol().call()
+    except Exception:
+        return None
+
+    if not isinstance(symbol, str):
+        return None
+
+    symbol = symbol.strip()
+    return symbol or None
+
+
+def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
+    """
+    Store a token symbol when it can be resolved, without blocking scraping.
+    """
+    symbol = get_token_symbol(w3, token_address)
+    if symbol is None:
+        return None
+
+    conn.insert_token(token_address, symbol, 0, 0)
+    return symbol
 
 
 @overload
@@ -214,6 +260,8 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
+                                    cache_token_symbol(w3, conn, token0)
+                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['protocol'] = protocol
                             
@@ -227,6 +275,8 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
+                                    cache_token_symbol(w3, conn, token0)
+                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['fee_tier'] = str(fee)
                                     pool['protocol'] = protocol
@@ -234,6 +284,12 @@ def fetch_and_store_swaps_for_block(
                 # Late check if pool was found (and added)
                 if not pool['exists']:
                     continue
+
+                token0 = pool.get('token0', '')
+                token1 = pool.get('token1', '')
+                if token0 and token1:
+                    cache_token_symbol(w3, conn, token0)
+                    cache_token_symbol(w3, conn, token1)
 
                 # Print found swap log
                 print(f"[+] Found swap log in tx {tx_hash}")
