@@ -1,0 +1,67 @@
+from web3 import Web3
+from web3.types import LogReceipt
+from eth_abi.abi import decode
+
+from src.dexConfig.classes import AbiEntry, SwapRecord
+
+
+def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None:
+    try:
+        decoded = decode(
+            ['int256', 'int256', 'uint160', 'uint128', 'int24'],
+            bytes(log['data'])
+        )
+
+        amount0, amount1, _, _, _ = decoded
+
+        if amount0 == 0 or amount1 == 0:
+            return None
+
+        try:
+            pool_contract = w3.eth.contract(address=w3.to_checksum_address(log['address']), abi=abi)
+            token0 = pool_contract.functions.token0().call()
+            token1 = pool_contract.functions.token1().call()
+            fee = pool_contract.functions.fee().call()
+        except Exception as e:
+            print(f'[x] Error parsing uniswap_v3: {e}')
+            return None
+
+        if amount0 > 0 and amount1 < 0:
+            amount_in = amount0
+            amount_out = abs(amount1)
+            token_in = token0
+            token_out = token1
+            direction = 'right'
+        elif amount1 > 0 and amount0 < 0:
+            amount_in = amount1
+            amount_out = abs(amount0)
+            token_in = token1
+            token_out = token0
+            direction = 'left'
+        else:
+            return None
+
+        sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
+        to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
+
+        swap: SwapRecord = {
+            'amount_in': str(amount_in),
+            'amount_out': str(amount_out),
+            'direction': direction,
+            'fee_tier': str(fee),
+            'pair_address': log['address'],
+            'protocol': 'uniswap_v3',
+            'sender': sender,
+            'to_address': to_address,
+            'token0': token0,
+            'token1': token1,
+            'token_in': str(token_in),
+            'token_out': str(token_out),
+            'tx_hash': tx_hash
+        }
+
+        return swap
+
+    except Exception as e:
+        print(f'[x] Error parsing uniswap_v3: {e}')
+        return None

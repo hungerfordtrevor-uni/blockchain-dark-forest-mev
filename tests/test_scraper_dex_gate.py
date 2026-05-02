@@ -139,7 +139,11 @@ class TestScraperDexGate(unittest.TestCase):
         }
 
         with patch("src.scraper.scraper.cache_token_symbol") as mock_cache:
-            swaps_found = fetch_and_store_swaps_for_block(w3, conn, 12345, config_path)
+            with patch.dict(
+                "src.scraper.scraper.DEX_CONFIG",
+                {"uniswap_v3": {**DEX_CONFIG["uniswap_v3"], "Parser": MagicMock(return_value=None)}},
+            ):
+                swaps_found = fetch_and_store_swaps_for_block(w3, conn, 12345, config_path)
 
         self.assertEqual(swaps_found, 0)
         mock_cache.assert_any_call(w3, conn, "0x0000000000000000000000000000000000000002")
