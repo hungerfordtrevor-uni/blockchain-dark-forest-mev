@@ -109,6 +109,43 @@ class TestScraperDexGate(unittest.TestCase):
             "[!] Skipping uniswap_v2 on chain 11155111: no factories configured for this chain."
         )
 
+    def test_caches_symbols_for_existing_pool_tokens(self):
+        config_path = self.write_config(
+            "allowed-dexes:\n"
+            "  - uniswap\n"
+        )
+
+        w3 = MagicMock()
+        w3.eth.chain_id = 1
+        w3.eth.get_transaction_receipt.return_value = {
+            "logs": [
+                {
+                    "address": "0x0000000000000000000000000000000000000001",
+                    "topics": [MagicMock(), MagicMock(), MagicMock()],
+                }
+            ],
+            "transactionHash": MagicMock(),
+        }
+
+        conn = MagicMock()
+        conn.get_transactions_for_block.return_value = ["0xabc"]
+        conn.get_pool.return_value = {
+            "exists": True,
+            "pool_address": "0x0000000000000000000000000000000000000001",
+            "protocol": "uniswap_v3",
+            "token0": "0x0000000000000000000000000000000000000002",
+            "token1": "0x0000000000000000000000000000000000000003",
+            "fee_tier": "500",
+        }
+
+        with patch("src.scraper.scraper.cache_token_symbol") as mock_cache:
+            swaps_found = fetch_and_store_swaps_for_block(w3, conn, 12345, config_path)
+
+        self.assertEqual(swaps_found, 0)
+        mock_cache.assert_any_call(w3, conn, "0x0000000000000000000000000000000000000002")
+        mock_cache.assert_any_call(w3, conn, "0x0000000000000000000000000000000000000003")
+        self.assertEqual(mock_cache.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

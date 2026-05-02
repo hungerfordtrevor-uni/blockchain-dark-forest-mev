@@ -285,6 +285,12 @@ def fetch_and_store_swaps_for_block(
                 if not pool['exists']:
                     continue
 
+                token0 = pool.get('token0', '')
+                token1 = pool.get('token1', '')
+                if token0 and token1:
+                    cache_token_symbol(w3, conn, token0)
+                    cache_token_symbol(w3, conn, token1)
+
                 # Print found swap log
                 print(f"[+] Found swap log in tx {tx_hash}")
 
