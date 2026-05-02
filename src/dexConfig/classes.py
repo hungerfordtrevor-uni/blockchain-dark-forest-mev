@@ -81,7 +81,7 @@ class SwapParser(Protocol):
 # Overall high level structure of the DEX config
 class DexConfig(TypedDict):
     Keccak:      str
-    Factories:   list[str]
+    FactoriesByChain: dict[int, list[str]]
     FactoryAbi:  list[FactoryAbiEntry]
     PairAbi:     list[AbiEntry]
     Protocol:    str

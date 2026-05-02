@@ -3,6 +3,7 @@ from ens.ens import HexBytes
 from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
+from src.parsers.config_parsers import is_dex_allowed
 
 
 @overload
@@ -128,7 +129,8 @@ def is_DEX_from_this_factory(
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
-    block_number: int
+    block_number: int,
+    config_path: str = "config.yaml"
 ):
     """
     For a given block:
@@ -138,6 +140,16 @@ def fetch_and_store_swaps_for_block(
     - Decode swap values and store them in the database
     """
 
+    enabled_dex_config = {
+        protocol: data
+        for protocol, data in DEX_CONFIG.items()
+        if is_dex_allowed(protocol, config_path)
+    }
+
+    if not enabled_dex_config:
+        return 0
+
+    chain_id = w3.eth.chain_id
     tx_hashes = conn.get_transactions_for_block(block_number)
 
     if not tx_hashes:
@@ -165,9 +177,13 @@ def fetch_and_store_swaps_for_block(
                 pool = conn.get_pool(log['address'])
                 if not pool['exists']:
                     # Cycle through allowed DEX protocols to check if it is allowed
-                    for protocol, data in DEX_CONFIG.items():
+                    for protocol, data in enabled_dex_config.items():
                         # If the swap does not match the protocol, go to next item
                         if not log['topics'][0].hex() == data['Keccak']:
+                            continue
+
+                        factories = data['FactoriesByChain'].get(chain_id, [])
+                        if not factories:
                             continue
 
                         # Process for v2 structure
@@ -176,7 +192,7 @@ def fetch_and_store_swaps_for_block(
                             token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
                             
                             # Check if the DEX was created by one of the factory
-                            for ftry in data['Factories']:
+                            for ftry in factories:
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
@@ -189,7 +205,7 @@ def fetch_and_store_swaps_for_block(
                             token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
                             # Check if the DEX was created by one of the factory
-                            for ftry in data['Factories']:
+                            for ftry in factories:
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
