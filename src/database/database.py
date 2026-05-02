@@ -12,6 +12,20 @@ class pool(TypedDict):
     token1: str
     fee_tier: str
 
+
+class BlockDataCompleteness(TypedDict):
+    complete: bool
+    requested_start_timestamp: int
+    requested_end_timestamp: int
+    expected_start_block: int | None
+    expected_end_block: int | None
+    first_stored_block: int | None
+    last_stored_block: int | None
+    stored_block_count: int
+    expected_block_count: int | None
+    missing_blocks: list[int]
+
+
 class MEVDatabase:
     """
     CRUD Interface for the MEV SQLite Database.
@@ -152,6 +166,94 @@ class MEVDatabase:
             ORDER BY block_number ASC
         ''', (start_timestamp, end_timestamp))
         return cursor.fetchall()
+
+    def get_blocks_for_timestamp_range(self, start_timestamp: int, end_timestamp: int):
+        """Returns stored blocks between two UNIX timestamps."""
+        return self.get_distinct_blocks_in_range(start_timestamp, end_timestamp)
+
+    def get_blocks_in_block_range(self, start_block: int, end_block: int):
+        """Returns stored blocks between two block numbers."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT block_number, block_timestamp
+            FROM blocks
+            WHERE block_number >= ? AND block_number <= ?
+            ORDER BY block_number ASC
+        ''', (start_block, end_block))
+        return cursor.fetchall()
+
+    @staticmethod
+    def _missing_block_numbers(stored_block_numbers: set[int], start_block: int, end_block: int) -> list[int]:
+        return [
+            block_number
+            for block_number in range(start_block, end_block + 1)
+            if block_number not in stored_block_numbers
+        ]
+
+    def check_block_data_complete(
+        self,
+        start_timestamp: int,
+        end_timestamp: int,
+        expected_start_block: int | None = None,
+        expected_end_block: int | None = None,
+    ) -> BlockDataCompleteness:
+        """
+        Checks whether stored block data is complete for a timestamp request.
+
+        When expected_start_block and expected_end_block are supplied, the
+        checker verifies the exact block range resolved from the timestamps.
+        Without them, it checks the stored blocks returned by timestamp and
+        reports gaps inside the stored range.
+        """
+        if start_timestamp > end_timestamp:
+            raise ValueError("start_timestamp must be earlier than or equal to end_timestamp")
+
+        if (expected_start_block is None) != (expected_end_block is None):
+            raise ValueError("expected_start_block and expected_end_block must be supplied together")
+
+        if expected_start_block is not None and expected_end_block is not None:
+            if expected_start_block > expected_end_block:
+                raise ValueError("expected_start_block must be earlier than or equal to expected_end_block")
+            rows = self.get_blocks_in_block_range(expected_start_block, expected_end_block)
+            check_start_block = expected_start_block
+            check_end_block = expected_end_block
+            expected_block_count = expected_end_block - expected_start_block + 1
+        else:
+            rows = self.get_blocks_for_timestamp_range(start_timestamp, end_timestamp)
+            if rows:
+                check_start_block = rows[0][0]
+                check_end_block = rows[-1][0]
+                expected_block_count = check_end_block - check_start_block + 1
+            else:
+                check_start_block = None
+                check_end_block = None
+                expected_block_count = None
+
+        stored_block_numbers = {row[0] for row in rows}
+        if check_start_block is None or check_end_block is None:
+            missing_blocks: list[int] = []
+        else:
+            missing_blocks = self._missing_block_numbers(
+                stored_block_numbers,
+                check_start_block,
+                check_end_block,
+            )
+
+        first_stored_block = rows[0][0] if rows else None
+        last_stored_block = rows[-1][0] if rows else None
+
+        return {
+            "complete": bool(rows) and not missing_blocks,
+            "requested_start_timestamp": start_timestamp,
+            "requested_end_timestamp": end_timestamp,
+            "expected_start_block": expected_start_block,
+            "expected_end_block": expected_end_block,
+            "first_stored_block": first_stored_block,
+            "last_stored_block": last_stored_block,
+            "stored_block_count": len(rows),
+            "expected_block_count": expected_block_count,
+            "missing_blocks": missing_blocks,
+        }
 
     def get_transactions_in_range(self, start_timestamp: int, end_timestamp: int):
         """Returns all transactions that occurred between two UNIX timestamps."""
