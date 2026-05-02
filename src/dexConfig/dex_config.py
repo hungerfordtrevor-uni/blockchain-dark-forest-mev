@@ -14,9 +14,11 @@ DEX_CONFIG: dict[str, DexConfig] = {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
         "Version":  "v2",
-        "Factories": [
-            "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
-        ],
+        "FactoriesByChain": {
+            1: [
+                "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
+            ],
+        },
         "FactoryAbi": [
             {
                 "name": "getPair",
@@ -50,9 +52,15 @@ DEX_CONFIG: dict[str, DexConfig] = {
         ).hex(),
         "Protocol": "uniswap_v3",
         "Version":  "v3",
-        "Factories": [
-            "0x1F98431c8aD98523631AE4a59f267346ea31F984",
-        ],
+        "FactoriesByChain": {
+            1: [
+                "0x1F98431c8aD98523631AE4a59f267346ea31F984",
+            ],
+            # 11155111 is Ethereum Sepolia testnet.
+            11155111: [
+                "0x0227628f3F023bb0B980b67D528571c95c6DaC1c",
+            ],
+        },
         "FactoryAbi": [
             {
                 "name": "getPool",
