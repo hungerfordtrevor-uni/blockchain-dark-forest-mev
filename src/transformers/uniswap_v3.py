@@ -98,6 +98,7 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             'pair_address': log['address'],
             'protocol': 'uniswap_v3',
             'sender': sender,
+            'swap_index': log.get('logIndex', 0),
             'to_address': to_address,
             'token0': token0,
             'token1': token1,
