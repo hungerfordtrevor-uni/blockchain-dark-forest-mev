@@ -1,11 +1,11 @@
+from decimal import Decimal
 from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
-from src.dexConfig.classes import AbiEntry, SwapRecord, TokenReturn
+from src.dexConfig.classes import AbiEntry, ChainConfig, SwapRecord, TokenReturn
 
-
-def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn) -> SwapRecord | None:
+def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn, chain_config: ChainConfig) -> SwapRecord | None:
     try:
         decoded = decode(['uint256', 'uint256', 'uint256', 'uint256'], bytes(log['data']))
 
@@ -13,13 +13,13 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
 
         # Calculate amounts
         if amount0_in > 0:
-            amount_in = amount0_in / 10**token0['decimals']
+            amount_in = amount0_in / Decimal(10**token0['decimals'])
         else:
-            amount_in = amount1_in / 10**token1['decimals']
+            amount_in = Decimal(amount1_in) / Decimal(10**token1['decimals'])
         if amount0_out > 0:
-            amount_out = amount0_out / 10**token0['decimals']
+            amount_out = Decimal(amount0_out) / Decimal(10**token0['decimals'])
         else:
-            amount_out = amount1_out / 10**token1['decimals']
+            amount_out = Decimal(amount1_out) / Decimal(10**token1['decimals'])
 
         direction = 'left' if amount0_out > 0 else 'right'
 
@@ -28,6 +28,17 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
 
         sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
+
+        if token_in['symbol'] in chain_config['stable_symbols']:
+            base_value, base_value_type, base_value_token = str(amount_in), 'stable', token_in
+        elif token_out['symbol'] in chain_config['stable_symbols']:
+            base_value, base_value_type, base_value_token = str(amount_out), 'stable', token_out
+        elif Web3.to_checksum_address(token_in['address']) == chain_config['native_token']:
+            base_value, base_value_type, base_value_token = str(amount_in), 'native', token_in
+        elif Web3.to_checksum_address(token_out['address']) == chain_config['native_token']:
+            base_value, base_value_type, base_value_token = str(amount_out), 'native', token_out
+        else:
+            base_value, base_value_type, base_value_token = None, None, None
 
         swap: SwapRecord = {
             'amount_in': str(amount_in),
@@ -42,7 +53,10 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             'token1': token1['address'],
             'token_in': token_in,
             'token_out': token_out,
-            'tx_hash': tx_hash
+            'tx_hash': tx_hash,
+            'base_value': base_value,
+            'base_value_type': base_value_type,
+            'base_value_token': base_value_token,
         }
 
         return swap

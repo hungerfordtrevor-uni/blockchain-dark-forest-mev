@@ -2,8 +2,7 @@
 from web3 import Web3
 from web3.types import LogReceipt
 
-from src.dexConfig import DexConfig, SwapRecord, AbiEntry
-from src.dexConfig.classes import TokenReturn
+from src.dexConfig import DexConfig, SwapRecord, AbiEntry, TokenReturn
 from src.transformers import uniswap_v2, uniswap_v3
 
 # Example structure and placeholder for parsers

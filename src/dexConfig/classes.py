@@ -19,6 +19,15 @@ class TokenReturn(TypedDict):
 
 
 ###########################################################################
+#                             CHAIN
+###########################################################################
+
+class ChainConfig(TypedDict):
+    native_token: str
+    stable_symbols: set
+    reference_token: str
+
+###########################################################################
 #                             ABI
 ###########################################################################
 
@@ -75,18 +84,22 @@ class SwapRecord(TypedDict):
     protocol: NotRequired[str]
     price_token1_per_token0: NotRequired[str]
     price_token0_per_token1: NotRequired[str]
+    base_value:         NotRequired[str|None]
+    base_value_type:    NotRequired[str|None]
+    base_value_token:   NotRequired[TokenReturn|None]
 
 # This is the standard format for any parser. This opens up our model to being
 # extensible
 class SwapParser(Protocol):
     def __call__(
         self,
-        log:      LogReceipt,
-        tx_hash:  str,
-        w3:       Web3,
-        abi:      list[AbiEntry],
-        token0:   TokenReturn,
-        token1:   TokenReturn
+        log:           LogReceipt,
+        tx_hash:       str,
+        w3:            Web3,
+        abi:           list[AbiEntry],
+        token0:        TokenReturn,
+        token1:        TokenReturn,
+        chain_config:  ChainConfig
     ) -> SwapRecord | None:
         ...
 
@@ -104,11 +117,3 @@ class DexConfig(TypedDict):
     Parser:      SwapParser
     Version:     str
 
-###########################################################################
-#                             CHAIN
-###########################################################################
-
-class ChainConfig(TypedDict):
-    native_token: str
-    stable_symbols: set
-    reference_token: str

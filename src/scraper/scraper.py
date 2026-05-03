@@ -3,6 +3,7 @@ from ens.ens import HexBytes
 from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
+from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
@@ -319,7 +320,16 @@ def fetch_and_store_swaps_for_block(
                     f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
                     f"swap log in tx {tx_hash}"
                 )
-                swap = protocol_config['Parser'](log, receipt['transactionHash'].hex(), w3, protocol_config['PairAbi'], token0_cache, token1_cache)
+                swap = protocol_config['Parser'](
+                        log, 
+                        receipt['transactionHash'].hex(), 
+                        w3, 
+                        protocol_config['PairAbi'], 
+                        token0_cache, 
+                        token1_cache, 
+                        CHAIN_CONFIG[chain_id]
+                    )
+
                 if swap is None:
                     # Could not parse
                     if pool['protocol'] == 'uniswap_v2':
@@ -343,6 +353,10 @@ def fetch_and_store_swaps_for_block(
                     direction=swap['direction'],
                     price_token1_per_token0=swap.get('price_token1_per_token0', ''),
                     price_token0_per_token1=swap.get('price_token0_per_token1', ''),
+                    block_number=block_number,
+                    base_value=swap.get('base_value'),
+                    base_value_type=swap.get('base_value_type'),
+                    base_value_token=swap.get('base_value_token')
                     )
 
                 swaps_found += 1
@@ -350,11 +364,6 @@ def fetch_and_store_swaps_for_block(
             except Exception as e:
                 print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
                 continue
-
-    # Now do the USDC calculations for the entire block
-    for swap in swaps_found:
-
-
 
     return swaps_found
 

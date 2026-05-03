@@ -4,8 +4,7 @@ from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
-from src.dexConfig.classes import AbiEntry, SwapRecord, TokenReturn
-from src.tokens import get_token_decimals
+from src.dexConfig.classes import AbiEntry, ChainConfig, SwapRecord, TokenReturn
 
 
 Q96 = 2 ** 96
@@ -31,7 +30,7 @@ def sqrt_price_x96_to_price(
 def format_decimal(value: Decimal) -> str:
     return format(value, "f")
 
-def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn) -> SwapRecord | None:
+def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn, chain_config: ChainConfig) -> SwapRecord | None:
     try:
         decoded = decode(
             ['int256', 'int256', 'uint160', 'uint128', 'int24'],
@@ -51,19 +50,15 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
         except Exception as e:
             print(f'[x] Error parsing uniswap_v3: {e}')
             return None
-
+        
         if amount0 > 0 and amount1 < 0:
-            amount_in = amount0 / 10**token0['decimals']
-            amount_out = abs(amount1 / 10**token1['decimals'])
-            token_in = token0
-            token_out = token1
-            direction = 'left'
+            amount_in  = Decimal(amount0)  / Decimal(10**token0['decimals'])
+            amount_out = Decimal(-amount1) / Decimal(10**token1['decimals'])
+            token_in, token_out, direction = token0, token1, 'left'
         elif amount1 > 0 and amount0 < 0:
-            amount_in = amount1 / 10**token1['decimals']
-            amount_out = abs(amount0 / 10**token0['decimals'])
-            token_in = token1
-            token_out = token0
-            direction = 'right'
+            amount_in  = Decimal(amount1)  / Decimal(10**token1['decimals'])
+            amount_out = Decimal(-amount0) / Decimal(10**token0['decimals'])
+            token_in, token_out, direction = token1, token0, 'right'
         else:
             return None
 
@@ -79,6 +74,17 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             return None
 
         price_token0_per_token1 = Decimal(1) / price_token1_per_token0
+
+        if token_in['symbol'] in chain_config['stable_symbols']:
+            base_value, base_value_type, base_value_token = str(amount_in), 'stable', token_in
+        elif token_out['symbol'] in chain_config['stable_symbols']:
+            base_value, base_value_type, base_value_token = str(amount_out), 'stable', token_out
+        elif Web3.to_checksum_address(token_in['address']) == chain_config['native_token']:
+            base_value, base_value_type, base_value_token = str(amount_in), 'native', token_in
+        elif Web3.to_checksum_address(token_out['address']) == chain_config['native_token']:
+            base_value, base_value_type, base_value_token = str(amount_out), 'native', token_out
+        else:
+            base_value, base_value_type, base_value_token = None, None, None
 
         swap: SwapRecord = {
             'amount_in': str(amount_in),
@@ -96,6 +102,9 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             'tx_hash': tx_hash,
             'price_token1_per_token0': format_decimal(price_token1_per_token0),
             'price_token0_per_token1': format_decimal(price_token0_per_token1),
+            'base_value': base_value,
+            'base_value_type': base_value_type,
+            'base_value_token': base_value_token,
         }
 
         return swap
