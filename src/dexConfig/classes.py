@@ -97,6 +97,7 @@ class DexConfig(TypedDict):
 
 # The dict for a token return
 class TokenReturn(TypedDict):
+    address:     NotRequired[str]
     symbol:     str
     decimals:   int
 

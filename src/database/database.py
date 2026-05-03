@@ -1,6 +1,10 @@
 import sqlite3
 from typing import TypedDict
 
+from pydantic_core.core_schema import none_schema
+
+from src.dexConfig.classes import TokenReturn
+
 DB_NAME = "mev_data.db"
 
 
@@ -404,6 +408,23 @@ class MEVDatabase:
                 }
 
         return p
+
+    def get_token_data(self, token_address: str) -> TokenReturn | None:
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT address, symbol, decimals
+            FROM tokens
+            WHERE address = ?
+            LIMIT 1
+            ''', (token_address,))
+
+        row = cursor.fetchone()
+        if row is not None:
+            p: TokenReturn = {'address': row[0], 'symbol': row[1], 'decimals': row[2]}
+            return p
+        else:
+            return None
+        
 
     # ==========================================
     # U - UPDATE
