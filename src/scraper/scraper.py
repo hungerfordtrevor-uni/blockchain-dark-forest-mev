@@ -22,6 +22,17 @@ ERC20_SYMBOL_ABI: list[AbiEntry] = [
     }
 ]
 
+ERC20_DECIMALS_ABI: list[AbiEntry] = [
+    {
+        "name": "decimals",
+        "type": "function",
+        "inputs": [],
+        "outputs": [{"name": "", "type": "uint8"}],
+        "stateMutability": "view",
+        "constant": True,
+    }
+]
+
 
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     warning_key = (protocol, chain_id)
@@ -54,15 +65,42 @@ def get_token_symbol(w3: Web3, token_address: str) -> str | None:
     return symbol or None
 
 
+def get_token_decimals(w3: Web3, token_address: str) -> int | None:
+    """
+    Look up the ERC-20 decimals value for a token contract address.
+    Returns None when the token cannot be checked or gives an invalid value.
+    """
+    try:
+        token_contract = w3.eth.contract(
+            address=w3.to_checksum_address(token_address),
+            abi=ERC20_DECIMALS_ABI,
+        )
+        decimals = token_contract.functions.decimals().call()
+    except Exception:
+        return None
+
+    if isinstance(decimals, bool) or not isinstance(decimals, int):
+        return None
+
+    if decimals < 0:
+        return None
+
+    return decimals
+
+
 def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
     """
-    Store a token symbol when it can be resolved, without blocking scraping.
+    Store token metadata when it can be resolved, without blocking scraping.
     """
     symbol = get_token_symbol(w3, token_address)
     if symbol is None:
         return None
 
-    conn.insert_token(token_address, symbol, 0, 0)
+    decimals = get_token_decimals(w3, token_address)
+    if decimals is None:
+        decimals = 0
+
+    conn.insert_token(token_address, symbol, decimals, 0)
     return symbol
 
 
