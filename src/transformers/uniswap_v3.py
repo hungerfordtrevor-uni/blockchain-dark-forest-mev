@@ -5,6 +5,7 @@ from web3.types import LogReceipt
 from eth_abi.abi import decode
 
 from src.dexConfig.classes import AbiEntry, SwapRecord
+from src.tokens import get_token_decimals
 
 
 Q96 = 2 ** 96
@@ -25,6 +26,10 @@ def sqrt_price_x96_to_price(
         # pool price into a normal human-readable token price.
         decimal_adjustment = Decimal(10) ** (token0_decimals - token1_decimals)
         return raw_price * decimal_adjustment
+
+
+def format_decimal(value: Decimal) -> str:
+    return format(value, "f")
 
 
 def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None:
@@ -68,6 +73,23 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
         sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
+        token0_decimals = get_token_decimals(w3, token0)
+        token1_decimals = get_token_decimals(w3, token1)
+        if token0_decimals is None:
+            token0_decimals = 0
+        if token1_decimals is None:
+            token1_decimals = 0
+
+        price_token1_per_token0 = sqrt_price_x96_to_price(
+            sqrt_price_x96,
+            token0_decimals=token0_decimals,
+            token1_decimals=token1_decimals,
+        )
+        if price_token1_per_token0 == 0:
+            return None
+
+        price_token0_per_token1 = Decimal(1) / price_token1_per_token0
+
         swap: SwapRecord = {
             'amount_in': str(amount_in),
             'amount_out': str(amount_out),
@@ -81,7 +103,9 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             'token1': token1,
             'token_in': str(token_in),
             'token_out': str(token_out),
-            'tx_hash': tx_hash
+            'tx_hash': tx_hash,
+            'price_token1_per_token0': format_decimal(price_token1_per_token0),
+            'price_token0_per_token1': format_decimal(price_token0_per_token1),
         }
 
         return swap

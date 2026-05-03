@@ -1,6 +1,6 @@
 import unittest
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from eth_abi.abi import encode
 
@@ -27,7 +27,7 @@ class TestUniswapV3Parser(unittest.TestCase):
         w3.eth.contract.return_value = pool_contract
         return w3
 
-    def make_log(self, amount0: int, amount1: int):
+    def make_log(self, amount0: int, amount1: int, sqrt_price_x96: int = 1):
         return {
             "address": "0x0000000000000000000000000000000000000003",
             "topics": [
@@ -37,12 +37,13 @@ class TestUniswapV3Parser(unittest.TestCase):
             ],
             "data": encode(
                 ['int256', 'int256', 'uint160', 'uint128', 'int24'],
-                [amount0, amount1, 1, 2, 3],
+                [amount0, amount1, sqrt_price_x96, 2, 3],
             ),
         }
 
     def test_parses_token0_in_swap(self):
-        swap = uniswap_v3(self.make_log(100, -90), "0xtx", self.make_w3(), [])
+        with patch("src.transformers.uniswap_v3.get_token_decimals", return_value=0):
+            swap = uniswap_v3(self.make_log(100, -90), "0xtx", self.make_w3(), [])
 
         self.assertIsNotNone(swap)
         self.assertEqual(swap["amount_in"], "100")
@@ -54,7 +55,8 @@ class TestUniswapV3Parser(unittest.TestCase):
         self.assertEqual(swap["direction"], "right")
 
     def test_parses_token1_in_swap(self):
-        swap = uniswap_v3(self.make_log(-90, 100), "0xtx", self.make_w3(), [])
+        with patch("src.transformers.uniswap_v3.get_token_decimals", return_value=0):
+            swap = uniswap_v3(self.make_log(-90, 100), "0xtx", self.make_w3(), [])
 
         self.assertIsNotNone(swap)
         self.assertEqual(swap["amount_in"], "100")
@@ -75,6 +77,38 @@ class TestUniswapV3Parser(unittest.TestCase):
         swap = uniswap_v3(self.make_log(100, -90), "0xtx", w3, [])
 
         self.assertIsNone(swap)
+
+    def test_adds_v3_price_fields_to_swap(self):
+        with patch("src.transformers.uniswap_v3.get_token_decimals", return_value=0):
+            swap = uniswap_v3(self.make_log(100, -90, Q96 * 2), "0xtx", self.make_w3(), [])
+
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["price_token1_per_token0"], "4")
+        self.assertEqual(swap["price_token0_per_token1"], "0.25")
+
+    def test_price_fields_use_token_decimals(self):
+        token_decimals = {
+            "0x0000000000000000000000000000000000000001": 6,
+            "0x0000000000000000000000000000000000000002": 18,
+        }
+
+        with patch(
+            "src.transformers.uniswap_v3.get_token_decimals",
+            side_effect=lambda _w3, token: token_decimals[token],
+        ):
+            swap = uniswap_v3(self.make_log(100, -90, Q96), "0xtx", self.make_w3(), [])
+
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["price_token1_per_token0"], "0.000000000001")
+        self.assertEqual(swap["price_token0_per_token1"], "1000000000000")
+
+    def test_price_fields_fall_back_to_zero_decimals_when_lookup_fails(self):
+        with patch("src.transformers.uniswap_v3.get_token_decimals", return_value=None):
+            swap = uniswap_v3(self.make_log(100, -90, Q96), "0xtx", self.make_w3(), [])
+
+        self.assertIsNotNone(swap)
+        self.assertEqual(swap["price_token1_per_token0"], "1")
+        self.assertEqual(swap["price_token0_per_token1"], "1")
 
 
 class TestUniswapV3PriceMath(unittest.TestCase):
