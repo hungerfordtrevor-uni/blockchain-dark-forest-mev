@@ -1,8 +1,35 @@
+from decimal import Decimal, localcontext
+
 from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
 from src.dexConfig.classes import AbiEntry, SwapRecord
+from src.tokens import get_token_decimals
+
+
+Q96 = 2 ** 96
+PRICE_PRECISION = 78
+
+
+def sqrt_price_x96_to_price(
+    sqrt_price_x96: int,
+    token0_decimals: int = 0,
+    token1_decimals: int = 0,
+) -> Decimal:
+    with localcontext() as context:
+        context.prec = PRICE_PRECISION
+        # Uniswap V3 stores sqrt(price) multiplied by 2^96, so we divide by
+        # 2^96 and square it to get the raw token1/token0 price.
+        raw_price = Decimal(sqrt_price_x96) ** 2 / Decimal(Q96) ** 2
+        # ERC-20 amounts are stored in their smallest units, so adjust the raw
+        # pool price into a normal human-readable token price.
+        decimal_adjustment = Decimal(10) ** (token0_decimals - token1_decimals)
+        return raw_price * decimal_adjustment
+
+
+def format_decimal(value: Decimal) -> str:
+    return format(value, "f")
 
 
 def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None:
@@ -12,7 +39,9 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             bytes(log['data'])
         )
 
-        amount0, amount1, _, _, _ = decoded
+        # sender and recipient are indexed topics, so the log data only holds
+        # these five non-indexed Swap event values, in this exact order.
+        amount0, amount1, sqrt_price_x96, liquidity, tick = decoded
 
         if amount0 == 0 or amount1 == 0:
             return None
@@ -44,6 +73,23 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
         sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
+        token0_decimals = get_token_decimals(w3, token0)
+        token1_decimals = get_token_decimals(w3, token1)
+        if token0_decimals is None:
+            token0_decimals = 0
+        if token1_decimals is None:
+            token1_decimals = 0
+
+        price_token1_per_token0 = sqrt_price_x96_to_price(
+            sqrt_price_x96,
+            token0_decimals=token0_decimals,
+            token1_decimals=token1_decimals,
+        )
+        if price_token1_per_token0 == 0:
+            return None
+
+        price_token0_per_token1 = Decimal(1) / price_token1_per_token0
+
         swap: SwapRecord = {
             'amount_in': str(amount_in),
             'amount_out': str(amount_out),
@@ -57,7 +103,9 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             'token1': token1,
             'token_in': str(token_in),
             'token_out': str(token_out),
-            'tx_hash': tx_hash
+            'tx_hash': tx_hash,
+            'price_token1_per_token0': format_decimal(price_token1_per_token0),
+            'price_token0_per_token1': format_decimal(price_token0_per_token1),
         }
 
         return swap

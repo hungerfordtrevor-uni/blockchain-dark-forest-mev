@@ -81,9 +81,13 @@ class MEVDatabase:
                 protocol TEXT,
                 direction TEXT,
                 fee_tier TEXT,
+                price_token1_per_token0 TEXT,
+                price_token0_per_token1 TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
+        self._ensure_column(conn, "swaps", "price_token1_per_token0", "TEXT")
+        self._ensure_column(conn, "swaps", "price_token0_per_token1", "TEXT")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS pools (
@@ -106,6 +110,17 @@ class MEVDatabase:
 
         conn.commit()
         return conn
+
+    @staticmethod
+    def _ensure_column(conn, table_name: str, column_name: str, column_type: str):
+        cursor = conn.cursor()
+        cursor.execute(f"PRAGMA table_info({table_name})")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        if column_name in existing_columns:
+            return
+
+        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+        conn.commit()
     # ==========================================
     # C - CREATE (Inserts for Trevor's Scraper)
     # ==========================================
@@ -128,12 +143,21 @@ class MEVDatabase:
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
-                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
+                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
+                    price_token1_per_token0: str = "", price_token0_per_token1: str = ""):
         cursor = self.conn.cursor()
         cursor.execute('''
-            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction))
+            INSERT INTO swaps (
+                tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out,
+                amount_in, amount_out, fee_tier, protocol, direction,
+                price_token1_per_token0, price_token0_per_token1
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out,
+            amount_in, amount_out, fee_tier, protocol, direction,
+            price_token1_per_token0, price_token0_per_token1,
+        ))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):

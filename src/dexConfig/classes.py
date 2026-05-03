@@ -61,6 +61,8 @@ class SwapRecord(TypedDict):
     fee_tier: str
     direction: str
     protocol: NotRequired[str]
+    price_token1_per_token0: NotRequired[str]
+    price_token0_per_token1: NotRequired[str]
 
 # This is the standard format for any parser. This opens up our model to being
 # extensible

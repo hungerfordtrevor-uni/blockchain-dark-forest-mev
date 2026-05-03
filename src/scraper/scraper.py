@@ -4,23 +4,17 @@ from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.parsers.config_parsers import is_dex_allowed
+from src.tokens import (
+    ERC20_DECIMALS_ABI,
+    ERC20_SYMBOL_ABI,
+    get_token_decimals,
+    get_token_symbol,
+)
 
 
 # Keeps track of warnings we have already printed, so we do not print the same
 # missing-chain message for every block.
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
-
-
-ERC20_SYMBOL_ABI: list[AbiEntry] = [
-    {
-        "name": "symbol",
-        "type": "function",
-        "inputs": [],
-        "outputs": [{"name": "", "type": "string"}],
-        "stateMutability": "view",
-        "constant": True,
-    }
-]
 
 
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
@@ -32,37 +26,19 @@ def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     _unsupported_chain_warnings.add(warning_key)
 
 
-def get_token_symbol(w3: Web3, token_address: str) -> str | None:
-    """
-    Look up the ERC-20 symbol for a token contract address.
-    Returns None when the address cannot be checked or the contract does not
-    expose a usable symbol.
-    """
-    try:
-        token_contract = w3.eth.contract(
-            address=w3.to_checksum_address(token_address),
-            abi=ERC20_SYMBOL_ABI,
-        )
-        symbol = token_contract.functions.symbol().call()
-    except Exception:
-        return None
-
-    if not isinstance(symbol, str):
-        return None
-
-    symbol = symbol.strip()
-    return symbol or None
-
-
 def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
     """
-    Store a token symbol when it can be resolved, without blocking scraping.
+    Store token metadata when it can be resolved, without blocking scraping.
     """
     symbol = get_token_symbol(w3, token_address)
     if symbol is None:
         return None
 
-    conn.insert_token(token_address, symbol, 0, 0)
+    decimals = get_token_decimals(w3, token_address)
+    if decimals is None:
+        decimals = 0
+
+    conn.insert_token(token_address, symbol, decimals, 0)
     return symbol
 
 
@@ -318,7 +294,9 @@ def fetch_and_store_swaps_for_block(
                     amount_out=swap['amount_out'],
                     fee_tier=swap['fee_tier'],
                     protocol=swap.get('protocol', 'unknown'),
-                    direction=swap['direction']
+                    direction=swap['direction'],
+                    price_token1_per_token0=swap.get('price_token1_per_token0', ''),
+                    price_token0_per_token1=swap.get('price_token0_per_token1', ''),
                     )
 
                 swaps_found += 1
