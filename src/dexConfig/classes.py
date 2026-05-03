@@ -6,6 +6,27 @@ from web3.types import LogReceipt
 # These are classes for the allowed dict data and ensures dicts are typed for
 # type safety and autocomplete functionality
 
+
+###########################################################################
+#                             General
+###########################################################################
+
+# The dict for a token return
+class TokenReturn(TypedDict):
+    address:    str
+    symbol:     str
+    decimals:   int
+
+
+###########################################################################
+#                             CHAIN
+###########################################################################
+
+class ChainConfig(TypedDict):
+    native_token: str
+    stable_symbols: set
+    reference_token: str
+
 ###########################################################################
 #                             ABI
 ###########################################################################
@@ -55,8 +76,8 @@ class SwapRecord(TypedDict):
     to_address: str
     token0: str
     token1: str
-    token_in: str
-    token_out: str
+    token_in: TokenReturn
+    token_out: TokenReturn
     amount_in: str
     amount_out: str
     fee_tier: str
@@ -64,16 +85,23 @@ class SwapRecord(TypedDict):
     protocol: NotRequired[str]
     price_token1_per_token0: NotRequired[str]
     price_token0_per_token1: NotRequired[str]
+    base_value: NotRequired[str|None]
+    base_value_type: NotRequired[str|None]
+    base_value_token: NotRequired[TokenReturn|None]
+    base_value_role: NotRequired[str|None] 
 
 # This is the standard format for any parser. This opens up our model to being
 # extensible
 class SwapParser(Protocol):
     def __call__(
         self,
-        log:      LogReceipt,
-        tx_hash:  str,
-        w3:       Web3,
-        abi:      list[AbiEntry],
+        log:           LogReceipt,
+        tx_hash:       str,
+        w3:            Web3,
+        abi:           list[AbiEntry],
+        token0:        TokenReturn,
+        token1:        TokenReturn,
+        chain_config:  ChainConfig
     ) -> SwapRecord | None:
         ...
 
@@ -90,3 +118,4 @@ class DexConfig(TypedDict):
     Protocol:    str
     Parser:      SwapParser
     Version:     str
+

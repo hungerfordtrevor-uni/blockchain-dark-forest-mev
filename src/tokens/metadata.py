@@ -1,6 +1,7 @@
 from web3 import Web3
 
 from src.dexConfig import AbiEntry
+from src.dexConfig.classes import TokenReturn
 
 
 ERC20_SYMBOL_ABI: list[AbiEntry] = [
@@ -11,10 +12,7 @@ ERC20_SYMBOL_ABI: list[AbiEntry] = [
         "outputs": [{"name": "", "type": "string"}],
         "stateMutability": "view",
         "constant": True,
-    }
-]
-
-ERC20_DECIMALS_ABI: list[AbiEntry] = [
+    },
     {
         "name": "decimals",
         "type": "function",
@@ -25,8 +23,7 @@ ERC20_DECIMALS_ABI: list[AbiEntry] = [
     }
 ]
 
-
-def get_token_symbol(w3: Web3, token_address: str) -> str | None:
+def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     """
     Look up the ERC-20 symbol for a token contract address.
     Returns None when the address cannot be checked or the contract does not
@@ -38,6 +35,7 @@ def get_token_symbol(w3: Web3, token_address: str) -> str | None:
             abi=ERC20_SYMBOL_ABI,
         )
         symbol = token_contract.functions.symbol().call()
+        decimals = token_contract.functions.decimals().call()
     except Exception:
         return None
 
@@ -45,7 +43,11 @@ def get_token_symbol(w3: Web3, token_address: str) -> str | None:
         return None
 
     symbol = symbol.strip()
-    return symbol or None
+    if isinstance(decimals, str):
+        decimals = int(decimals.strip())
+    token_return: TokenReturn = {'address': token_address, 'symbol': symbol, 'decimals': decimals}
+
+    return token_return
 
 
 def get_token_decimals(w3: Web3, token_address: str) -> int | None:
@@ -56,7 +58,7 @@ def get_token_decimals(w3: Web3, token_address: str) -> int | None:
     try:
         token_contract = w3.eth.contract(
             address=w3.to_checksum_address(token_address),
-            abi=ERC20_DECIMALS_ABI,
+            abi=ERC20_SYMBOL_ABI,
         )
         decimals = token_contract.functions.decimals().call()
     except Exception:

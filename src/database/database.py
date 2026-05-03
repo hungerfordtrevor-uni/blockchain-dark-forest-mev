@@ -1,6 +1,10 @@
 import sqlite3
 from typing import TypedDict
 
+from pydantic_core.core_schema import none_schema
+
+from src.dexConfig.classes import TokenReturn
+
 DB_NAME = "mev_data.db"
 
 
@@ -77,6 +81,7 @@ class MEVDatabase:
             CREATE TABLE IF NOT EXISTS swaps (
                 swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tx_hash TEXT,
+                block_number INTEGER,
                 swap_index INTEGER,
                 pair_address TEXT,
                 sender TEXT,
@@ -92,6 +97,10 @@ class MEVDatabase:
                 fee_tier TEXT,
                 price_token1_per_token0 TEXT,
                 price_token0_per_token1 TEXT,
+                base_value TEXT,
+                base_value_type TEXT,
+                base_value_token TEXT,
+                base_value_role TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
@@ -152,21 +161,25 @@ class MEVDatabase:
         ''', (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index))
         self.conn.commit()
 
-    def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
+    def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
-                    price_token1_per_token0: str = "", price_token0_per_token1: str = "", swap_index: int = 0):
+                    price_token1_per_token0: str = "", price_token0_per_token1: str = "", base_value: str | None = None, base_value_type: str | None = None,
+                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None, swap_index: int = 0):
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT INTO swaps (
                 tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
                 amount_in, amount_out, fee_tier, protocol, direction,
-                price_token1_per_token0, price_token0_per_token1
+                price_token1_per_token0, price_token0_per_token1, 
+                block_number, base_value, base_value_type, base_value_token, base_value_role
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
             amount_in, amount_out, fee_tier, protocol, direction,
-            price_token1_per_token0, price_token0_per_token1,
+            price_token1_per_token0, price_token0_per_token1, block_number,
+            base_value, base_value_type, base_value_token['symbol'] if base_value_token is not None else None, 
+            base_value_role,
         ))
         self.conn.commit()
 
@@ -406,6 +419,23 @@ class MEVDatabase:
                 }
 
         return p
+
+    def get_token_data(self, token_address: str) -> TokenReturn | None:
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT address, symbol, decimals
+            FROM tokens
+            WHERE address = ?
+            LIMIT 1
+            ''', (token_address,))
+
+        row = cursor.fetchone()
+        if row is not None:
+            p: TokenReturn = {'address': row[0], 'symbol': row[1], 'decimals': row[2]}
+            return p
+        else:
+            return None
+        
 
     # ==========================================
     # U - UPDATE
