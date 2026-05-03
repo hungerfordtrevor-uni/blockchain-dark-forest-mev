@@ -226,7 +226,6 @@ def fetch_and_store_swaps_for_block(
             if not log['topics']:
                 continue
 
-
             if len(log['topics']) < 3:
                 continue
 
@@ -268,6 +267,7 @@ def fetch_and_store_swaps_for_block(
                                         token0_cache = cache_token_symbol(w3, conn, token0) 
                                     if token1_cache is None:
                                         token1_cache = cache_token_symbol(w3, conn, token1)
+                                    break
                             
                         # Process for v3 structure
                         elif data['Version'] == 'v3':
@@ -292,6 +292,7 @@ def fetch_and_store_swaps_for_block(
                                         token0_cache = cache_token_symbol(w3, conn, token0) 
                                     if token1_cache is None:
                                         token1_cache = cache_token_symbol(w3, conn, token1)
+                                    break
 
                 
                 # Late check if pool was found (and added)

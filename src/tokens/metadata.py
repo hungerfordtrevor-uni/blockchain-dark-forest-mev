@@ -12,10 +12,7 @@ ERC20_SYMBOL_ABI: list[AbiEntry] = [
         "outputs": [{"name": "", "type": "string"}],
         "stateMutability": "view",
         "constant": True,
-    }
-]
-
-ERC20_DECIMALS_ABI: list[AbiEntry] = [
+    },
     {
         "name": "decimals",
         "type": "function",
@@ -25,7 +22,6 @@ ERC20_DECIMALS_ABI: list[AbiEntry] = [
         "constant": True,
     }
 ]
-
 
 def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     """
@@ -49,7 +45,7 @@ def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     symbol = symbol.strip()
     if isinstance(decimals, str):
         decimals = int(decimals.strip())
-    token_return: TokenReturn = {'symbol': symbol, 'decimals': decimals}
+    token_return: TokenReturn = {'address': token_address, 'symbol': symbol, 'decimals': decimals}
 
     return token_return
 
@@ -62,7 +58,7 @@ def get_token_decimals(w3: Web3, token_address: str) -> int | None:
     try:
         token_contract = w3.eth.contract(
             address=w3.to_checksum_address(token_address),
-            abi=ERC20_DECIMALS_ABI,
+            abi=ERC20_SYMBOL_ABI,
         )
         decimals = token_contract.functions.decimals().call()
     except Exception:
