@@ -31,7 +31,7 @@ def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str |
     Store token metadata when it can be resolved, without blocking scraping.
     """
     token = conn.get_token(token_address)
-    if token["exists"]:
+    if isinstance(token, dict) and token.get("exists"):
         return token["symbol"]
 
     symbol = get_token_symbol(w3, token_address)
