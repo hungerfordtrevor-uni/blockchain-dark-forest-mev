@@ -226,7 +226,7 @@ def fetch_and_store_swaps_for_block(
             if not log['topics']:
                 continue
 
-            if len(log['topics']) < 3:
+            if len(log['topics']) < 1:
                 continue
 
             try:
