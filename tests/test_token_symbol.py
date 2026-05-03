@@ -2,9 +2,11 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from src.scraper.scraper import (
+    cache_token_symbol,
+)
+from src.tokens import (
     ERC20_DECIMALS_ABI,
     ERC20_SYMBOL_ABI,
-    cache_token_symbol,
     get_token_decimals,
     get_token_symbol,
 )

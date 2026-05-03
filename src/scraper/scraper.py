@@ -4,34 +4,17 @@ from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.parsers.config_parsers import is_dex_allowed
+from src.tokens import (
+    ERC20_DECIMALS_ABI,
+    ERC20_SYMBOL_ABI,
+    get_token_decimals,
+    get_token_symbol,
+)
 
 
 # Keeps track of warnings we have already printed, so we do not print the same
 # missing-chain message for every block.
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
-
-
-ERC20_SYMBOL_ABI: list[AbiEntry] = [
-    {
-        "name": "symbol",
-        "type": "function",
-        "inputs": [],
-        "outputs": [{"name": "", "type": "string"}],
-        "stateMutability": "view",
-        "constant": True,
-    }
-]
-
-ERC20_DECIMALS_ABI: list[AbiEntry] = [
-    {
-        "name": "decimals",
-        "type": "function",
-        "inputs": [],
-        "outputs": [{"name": "", "type": "uint8"}],
-        "stateMutability": "view",
-        "constant": True,
-    }
-]
 
 
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
@@ -41,51 +24,6 @@ def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
 
     print(f"[!] Skipping {protocol} on chain {chain_id}: no factories configured for this chain.")
     _unsupported_chain_warnings.add(warning_key)
-
-
-def get_token_symbol(w3: Web3, token_address: str) -> str | None:
-    """
-    Look up the ERC-20 symbol for a token contract address.
-    Returns None when the address cannot be checked or the contract does not
-    expose a usable symbol.
-    """
-    try:
-        token_contract = w3.eth.contract(
-            address=w3.to_checksum_address(token_address),
-            abi=ERC20_SYMBOL_ABI,
-        )
-        symbol = token_contract.functions.symbol().call()
-    except Exception:
-        return None
-
-    if not isinstance(symbol, str):
-        return None
-
-    symbol = symbol.strip()
-    return symbol or None
-
-
-def get_token_decimals(w3: Web3, token_address: str) -> int | None:
-    """
-    Look up the ERC-20 decimals value for a token contract address.
-    Returns None when the token cannot be checked or gives an invalid value.
-    """
-    try:
-        token_contract = w3.eth.contract(
-            address=w3.to_checksum_address(token_address),
-            abi=ERC20_DECIMALS_ABI,
-        )
-        decimals = token_contract.functions.decimals().call()
-    except Exception:
-        return None
-
-    if isinstance(decimals, bool) or not isinstance(decimals, int):
-        return None
-
-    if decimals < 0:
-        return None
-
-    return decimals
 
 
 def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
