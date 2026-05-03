@@ -206,6 +206,15 @@ class MEVDatabase:
         ''', (start_block, end_block))
         return cursor.fetchall()
 
+    def get_missing_blocks_in_block_range(self, start_block: int, end_block: int) -> list[int]:
+        """SCRUM-75: Returns block numbers not currently stored in the requested block range."""
+        if start_block > end_block:
+            raise ValueError("start_block must be earlier than or equal to end_block")
+
+        rows = self.get_blocks_in_block_range(start_block, end_block)
+        stored_block_numbers = {row[0] for row in rows}
+        return self._missing_block_numbers(stored_block_numbers, start_block, end_block)
+
     @staticmethod
     def _missing_block_numbers(stored_block_numbers: set[int], start_block: int, end_block: int) -> list[int]:
         return [
