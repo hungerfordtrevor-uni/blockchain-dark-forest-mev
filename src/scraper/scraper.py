@@ -332,3 +332,25 @@ def process_block_range(
 
     print()  # move to next line after progress bar finishes
     print(f"\n[+] Finished processing {total_blocks} blocks. Total swaps found: {total_swaps_found}")
+
+
+def process_blocks(w3, conn, block_numbers: list[int]):
+    """
+    SCRUM-75: Process specific block numbers and show one overall CLI progress bar.
+    """
+    total_blocks = len(block_numbers)
+    total_swaps_found = 0
+
+    if total_blocks == 0:
+        print("\n[+] Finished processing 0 blocks. Total swaps found: 0")
+        return
+
+    for i, block_number in enumerate(block_numbers, start=1):
+        print_block_progress(i, total_blocks, block_number)
+
+        fetch_and_store_block(w3, conn, block_number)
+        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
+        total_swaps_found += swaps_found
+
+    print()  # move to next line after progress bar finishes
+    print(f"\n[+] Finished processing {total_blocks} blocks. Total swaps found: {total_swaps_found}")
