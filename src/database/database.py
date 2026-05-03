@@ -13,6 +13,14 @@ class pool(TypedDict):
     fee_tier: str
 
 
+class token(TypedDict):
+    exists: bool
+    address: str
+    symbol: str
+    decimals: int
+    is_verified: int
+
+
 class BlockDataCompleteness(TypedDict):
     complete: bool
     requested_start_timestamp: int
@@ -168,13 +176,14 @@ class MEVDatabase:
         ''', (pool_address, protocol, token0, token1, fee_tier))
         self.conn.commit()
 
-    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int):
+    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int) -> token:
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT OR IGNORE INTO tokens (address, symbol, decimals, is_verified)
             VALUES (?, ?, ?, ?)
         ''', (address, symbol, decimals, is_verified))
         self.conn.commit()
+        return self.get_token(address)
 
         # ==========================================
     # R - READ (Data extractors requested by Tim)
@@ -314,6 +323,40 @@ class MEVDatabase:
         if not tx_hashes:
             print(f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
+
+    def get_token(self, address: str) -> token:
+        """
+        Returns token metadata for an address. Always check if "exists" is True
+        before reading the token values.
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT address, symbol, decimals, is_verified
+            FROM tokens
+            WHERE address = ?
+            LIMIT 1
+        ''', (address,))
+
+        row = cursor.fetchone()
+
+        if row is not None:
+            t: token = {
+                'exists': True,
+                'address': row[0],
+                'symbol': row[1],
+                'decimals': row[2],
+                'is_verified': row[3]
+            }
+        else:
+            t: token = {
+                'exists': False,
+                'address': '',
+                'symbol': '',
+                'decimals': 0,
+                'is_verified': 0
+            }
+
+        return t
 
     def get_pool(self, pool_address: str) -> pool:
         """
