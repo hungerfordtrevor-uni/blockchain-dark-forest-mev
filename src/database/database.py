@@ -173,7 +173,7 @@ class MEVDatabase:
                 price_token1_per_token0, price_token0_per_token1, 
                 block_number, base_value, base_value_type, base_value_token, base_value_role
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
             amount_in, amount_out, fee_tier, protocol, direction,
