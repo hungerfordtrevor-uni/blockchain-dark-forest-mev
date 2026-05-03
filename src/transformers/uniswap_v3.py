@@ -1,8 +1,30 @@
+from decimal import Decimal, localcontext
+
 from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
 from src.dexConfig.classes import AbiEntry, SwapRecord
+
+
+Q96 = 2 ** 96
+PRICE_PRECISION = 78
+
+
+def sqrt_price_x96_to_price(
+    sqrt_price_x96: int,
+    token0_decimals: int = 0,
+    token1_decimals: int = 0,
+) -> Decimal:
+    with localcontext() as context:
+        context.prec = PRICE_PRECISION
+        # Uniswap V3 stores sqrt(price) multiplied by 2^96, so we divide by
+        # 2^96 and square it to get the raw token1/token0 price.
+        raw_price = Decimal(sqrt_price_x96) ** 2 / Decimal(Q96) ** 2
+        # ERC-20 amounts are stored in their smallest units, so adjust the raw
+        # pool price into a normal human-readable token price.
+        decimal_adjustment = Decimal(10) ** (token0_decimals - token1_decimals)
+        return raw_price * decimal_adjustment
 
 
 def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None:
@@ -12,7 +34,9 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> 
             bytes(log['data'])
         )
 
-        amount0, amount1, _, _, _ = decoded
+        # sender and recipient are indexed topics, so the log data only holds
+        # these five non-indexed Swap event values, in this exact order.
+        amount0, amount1, sqrt_price_x96, liquidity, tick = decoded
 
         if amount0 == 0 or amount1 == 0:
             return None

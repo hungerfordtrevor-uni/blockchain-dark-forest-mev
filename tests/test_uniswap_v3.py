@@ -1,9 +1,10 @@
 import unittest
+from decimal import Decimal
 from unittest.mock import MagicMock
 
 from eth_abi.abi import encode
 
-from src.transformers.uniswap_v3 import uniswap_v3
+from src.transformers.uniswap_v3 import Q96, sqrt_price_x96_to_price, uniswap_v3
 
 
 class Topic:
@@ -74,6 +75,32 @@ class TestUniswapV3Parser(unittest.TestCase):
         swap = uniswap_v3(self.make_log(100, -90), "0xtx", w3, [])
 
         self.assertIsNone(swap)
+
+
+class TestUniswapV3PriceMath(unittest.TestCase):
+    def test_q96_sqrt_price_is_one_to_one_raw_price(self):
+        # Q96 means sqrt(price) is 1, so the raw pool price is also 1.
+        price = sqrt_price_x96_to_price(Q96)
+
+        self.assertEqual(price, Decimal("1"))
+
+    def test_price_is_token1_per_token0(self):
+        # The stored value is a square root price, so doubling it makes the
+        # final token1/token0 price four times larger.
+        price = sqrt_price_x96_to_price(Q96 * 2)
+
+        self.assertEqual(price, Decimal("4"))
+
+    def test_price_adjusts_for_token_decimals(self):
+        # Same raw pool price, but USDC-style 6 decimals versus ETH-style
+        # 18 decimals makes the human-readable price much smaller.
+        price = sqrt_price_x96_to_price(
+            Q96,
+            token0_decimals=6,
+            token1_decimals=18,
+        )
+
+        self.assertEqual(price, Decimal("0.000000000001"))
 
 
 if __name__ == "__main__":
