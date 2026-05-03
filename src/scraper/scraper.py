@@ -3,11 +3,9 @@ from ens.ens import HexBytes
 from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
+from src.dexConfig.classes import TokenReturn
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
-    ERC20_DECIMALS_ABI,
-    ERC20_SYMBOL_ABI,
-    get_token_decimals,
     get_token_symbol,
 )
 
@@ -26,25 +24,16 @@ def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     _unsupported_chain_warnings.add(warning_key)
 
 
-def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> str | None:
+def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> TokenReturn | None:
     """
     Store token metadata when it can be resolved, without blocking scraping.
     """
-    token = conn.get_token(token_address)
-    if isinstance(token, dict) and token.get("exists"):
-        return token["symbol"]
-
-    symbol = get_token_symbol(w3, token_address)
-    if symbol is None:
+    token_data = get_token_symbol(w3, token_address)
+    if token_data is None:
         return None
 
-    decimals = get_token_decimals(w3, token_address)
-    if decimals is None:
-        decimals = 0
-
-    conn.insert_token(token_address, symbol, decimals, 0)
-    return symbol
-
+    conn.insert_token(token_address, token_data['symbol'], token_data['decimals'], 1)
+    return token_data
 
 @overload
 def get_pair_tokens(w3, pair_address, abi: list[AbiEntry]) -> tuple[str, str]: ...

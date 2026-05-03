@@ -89,3 +89,14 @@ class DexConfig(TypedDict):
     Protocol:    str
     Parser:      SwapParser
     Version:     str
+
+
+###########################################################################
+#                             General
+###########################################################################
+
+# The dict for a token return
+class TokenReturn(TypedDict):
+    symbol:     str
+    decimals:   int
+
