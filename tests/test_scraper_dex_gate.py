@@ -8,6 +8,7 @@ from eth_abi.abi import encode
 from src.dexConfig import DEX_CONFIG
 import src.scraper.scraper as scraper
 from src.scraper.scraper import fetch_and_store_swaps_for_block
+from src.transformers.uniswap_v3 import Q96
 
 
 class Topic:
@@ -189,7 +190,7 @@ class TestScraperDexGate(unittest.TestCase):
                     ],
                     "data": encode(
                         ['int256', 'int256', 'uint160', 'uint128', 'int24'],
-                        [100, -90, 1, 2, 3],
+                        [100, -90, Q96, 2, 3],
                     ),
                 }
             ],
@@ -207,7 +208,10 @@ class TestScraperDexGate(unittest.TestCase):
             "fee_tier": "500",
         }
 
-        with patch("src.scraper.scraper.cache_token_symbol"):
+        with (
+            patch("src.scraper.scraper.cache_token_symbol"),
+            patch("src.transformers.uniswap_v3.get_token_decimals", return_value=0),
+        ):
             swaps_found = fetch_and_store_swaps_for_block(w3, conn, 12345, config_path)
 
         self.assertEqual(swaps_found, 1)
@@ -225,6 +229,8 @@ class TestScraperDexGate(unittest.TestCase):
             fee_tier="500",
             protocol="uniswap_v3",
             direction="right",
+            price_token1_per_token0="1",
+            price_token0_per_token1="1",
         )
 
 

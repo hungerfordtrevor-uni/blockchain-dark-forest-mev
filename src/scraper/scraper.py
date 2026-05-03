@@ -294,7 +294,9 @@ def fetch_and_store_swaps_for_block(
                     amount_out=swap['amount_out'],
                     fee_tier=swap['fee_tier'],
                     protocol=swap.get('protocol', 'unknown'),
-                    direction=swap['direction']
+                    direction=swap['direction'],
+                    price_token1_per_token0=swap.get('price_token1_per_token0', ''),
+                    price_token0_per_token1=swap.get('price_token0_per_token1', ''),
                     )
 
                 swaps_found += 1
