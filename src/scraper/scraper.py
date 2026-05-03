@@ -229,10 +229,16 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
-                                    cache_token_symbol(w3, conn, token0)
-                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['protocol'] = protocol
+
+                                    # Check token data in db. Scrape it if it doesn't exist
+                                    token0_cache = conn.get_token_data(token0)
+                                    token1_cache = conn.get_token_data(token1)
+                                    if token0_cache is None:
+                                        cache_token_symbol(w3, conn, token0) 
+                                    if token1_cache is None:
+                                        cache_token_symbol(w3, conn, token1)
                             
                         # Process for v3 structure
                         elif data['Version'] == 'v3':
@@ -244,11 +250,17 @@ def fetch_and_store_swaps_for_block(
                                 if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
                                     # Update this pool into the pools list
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
-                                    cache_token_symbol(w3, conn, token0)
-                                    cache_token_symbol(w3, conn, token1)
                                     pool['exists'] = True
                                     pool['fee_tier'] = str(fee)
                                     pool['protocol'] = protocol
+
+                                    # Check token data in db. Scrape it if it doesn't exist
+                                    token0_cache = conn.get_token_data(token0)
+                                    token1_cache = conn.get_token_data(token1)
+                                    if token0_cache is None:
+                                        cache_token_symbol(w3, conn, token0) 
+                                    if token1_cache is None:
+                                        cache_token_symbol(w3, conn, token1)
 
                 # Late check if pool was found (and added)
                 if not pool['exists']:
@@ -257,8 +269,13 @@ def fetch_and_store_swaps_for_block(
                 token0 = pool.get('token0', '')
                 token1 = pool.get('token1', '')
                 if token0 and token1:
-                    cache_token_symbol(w3, conn, token0)
-                    cache_token_symbol(w3, conn, token1)
+                    # Check token data in db. Scrape it if it doesn't exist (tt should exist! If this starts caching, will need investigation)
+                    token0_cache = conn.get_token_data(token0)
+                    token1_cache = conn.get_token_data(token1)
+                    if token0_cache is None:
+                        cache_token_symbol(w3, conn, token0) 
+                    if token1_cache is None:
+                        cache_token_symbol(w3, conn, token1)
 
                 # Action based on protocol
                 protocol_config = DEX_CONFIG[pool['protocol']]
