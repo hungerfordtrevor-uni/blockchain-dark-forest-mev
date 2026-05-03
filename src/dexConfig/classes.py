@@ -70,6 +70,7 @@ class FactoryAbiEntry(TypedDict):
 # and to not make a giant tuple return in SwapParser
 class SwapRecord(TypedDict):
     tx_hash: str
+    swap_index: NotRequired[int]
     pair_address: str
     sender: str
     to_address: str

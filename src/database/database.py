@@ -82,6 +82,7 @@ class MEVDatabase:
                 swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tx_hash TEXT,
                 block_number INTEGER,
+                swap_index INTEGER,
                 pair_address TEXT,
                 sender TEXT,
                 to_address TEXT,
@@ -103,6 +104,7 @@ class MEVDatabase:
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
+        self._ensure_column(conn, "swaps", "swap_index", "INTEGER")
         self._ensure_column(conn, "swaps", "price_token1_per_token0", "TEXT")
         self._ensure_column(conn, "swaps", "price_token0_per_token1", "TEXT")
 
@@ -162,18 +164,18 @@ class MEVDatabase:
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
                     price_token1_per_token0: str = "", price_token0_per_token1: str = "", base_value: str | None = None, base_value_type: str | None = None,
-                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None):
+                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None, swap_index: int = 0):
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT INTO swaps (
-                tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out,
+                tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
                 amount_in, amount_out, fee_tier, protocol, direction,
                 price_token1_per_token0, price_token0_per_token1, 
                 block_number, base_value, base_value_type, base_value_token, base_value_role
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
-            tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out,
+            tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
             amount_in, amount_out, fee_tier, protocol, direction,
             price_token1_per_token0, price_token0_per_token1, block_number,
             base_value, base_value_type, base_value_token['symbol'] if base_value_token is not None else None, 

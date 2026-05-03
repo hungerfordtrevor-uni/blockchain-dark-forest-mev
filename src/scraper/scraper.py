@@ -339,6 +339,7 @@ def fetch_and_store_swaps_for_block(
                 # Insert parsed swap
                 conn.insert_swap(
                     tx_hash=swap['tx_hash'],
+                    swap_index=swap.get('swap_index', 0),
                     pair_address=swap['pair_address'],
                     sender=swap['sender'],
                     to_address=swap['to_address'],
