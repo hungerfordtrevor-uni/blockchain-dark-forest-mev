@@ -7,6 +7,7 @@ from src.dexConfig.classes import TokenReturn
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
+    ERC20_SYMBOL_ABI
 )
 
 
@@ -23,6 +24,32 @@ def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     print(f"[!] Skipping {protocol} on chain {chain_id}: no factories configured for this chain.")
     _unsupported_chain_warnings.add(warning_key)
 
+
+def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
+    """
+    Look up the ERC-20 symbol for a token contract address.
+    Returns None when the address cannot be checked or the contract does not
+    expose a usable symbol.
+    """
+    try:
+        token_contract = w3.eth.contract(
+            address=w3.to_checksum_address(token_address),
+            abi=ERC20_SYMBOL_ABI,
+        )
+        symbol = token_contract.functions.symbol().call()
+        decimals = token_contract.functions.decimals().call()
+    except Exception:
+        return None
+
+    if not isinstance(symbol, str):
+        return None
+
+    symbol = symbol.strip()
+    if isinstance(decimals, str):
+        decimals = int(decimals.strip())
+    token_return: TokenReturn = {'address': token_address, 'symbol': symbol, 'decimals': decimals}
+
+    return token_return
 
 def cache_token_symbol(w3: Web3, conn: MEVDatabase, token_address: str) -> TokenReturn | None:
     """
@@ -231,14 +258,16 @@ def fetch_and_store_swaps_for_block(
                                     conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
                                     pool['exists'] = True
                                     pool['protocol'] = protocol
+                                    pool['token0'] = token0
+                                    pool['token1'] = token1
 
                                     # Check token data in db. Scrape it if it doesn't exist
                                     token0_cache = conn.get_token_data(token0)
                                     token1_cache = conn.get_token_data(token1)
                                     if token0_cache is None:
-                                        cache_token_symbol(w3, conn, token0) 
+                                        token0_cache = cache_token_symbol(w3, conn, token0) 
                                     if token1_cache is None:
-                                        cache_token_symbol(w3, conn, token1)
+                                        token1_cache = cache_token_symbol(w3, conn, token1)
                             
                         # Process for v3 structure
                         elif data['Version'] == 'v3':
@@ -253,29 +282,35 @@ def fetch_and_store_swaps_for_block(
                                     pool['exists'] = True
                                     pool['fee_tier'] = str(fee)
                                     pool['protocol'] = protocol
+                                    pool['token0'] = token0
+                                    pool['token1'] = token1
 
                                     # Check token data in db. Scrape it if it doesn't exist
                                     token0_cache = conn.get_token_data(token0)
                                     token1_cache = conn.get_token_data(token1)
                                     if token0_cache is None:
-                                        cache_token_symbol(w3, conn, token0) 
+                                        token0_cache = cache_token_symbol(w3, conn, token0) 
                                     if token1_cache is None:
-                                        cache_token_symbol(w3, conn, token1)
+                                        token1_cache = cache_token_symbol(w3, conn, token1)
 
+                
                 # Late check if pool was found (and added)
                 if not pool['exists']:
                     continue
-
+                
                 token0 = pool.get('token0', '')
                 token1 = pool.get('token1', '')
-                if token0 and token1:
-                    # Check token data in db. Scrape it if it doesn't exist (tt should exist! If this starts caching, will need investigation)
-                    token0_cache = conn.get_token_data(token0)
-                    token1_cache = conn.get_token_data(token1)
-                    if token0_cache is None:
-                        cache_token_symbol(w3, conn, token0) 
-                    if token1_cache is None:
-                        cache_token_symbol(w3, conn, token1)
+                token0_cache = conn.get_token_data(token0)
+                token1_cache = conn.get_token_data(token1)
+                if token0_cache is None:
+                    token0_cache = cache_token_symbol(w3, conn, token0) 
+                if token1_cache is None:
+                    token1_cache = cache_token_symbol(w3, conn, token1)
+
+                # Late check to ensure tokens were correctly collected
+                if token0_cache is None or token1_cache is None:
+                    print(f"[x] Error parsing log. Could not gather data for tokens in transaction: {receipt['transactionHash'].hex()}")
+                    continue
 
                 # Action based on protocol
                 protocol_config = DEX_CONFIG[pool['protocol']]
@@ -283,7 +318,7 @@ def fetch_and_store_swaps_for_block(
                     f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
                     f"swap log in tx {tx_hash}"
                 )
-                swap = protocol_config['Parser'](log, receipt['transactionHash'].hex(), w3, protocol_config['PairAbi'])
+                swap = protocol_config['Parser'](log, receipt['transactionHash'].hex(), w3, protocol_config['PairAbi'], token0_cache, token1_cache)
                 if swap is None:
                     # Could not parse
                     if pool['protocol'] == 'uniswap_v2':

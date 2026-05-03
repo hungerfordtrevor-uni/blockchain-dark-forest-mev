@@ -6,6 +6,18 @@ from web3.types import LogReceipt
 # These are classes for the allowed dict data and ensures dicts are typed for
 # type safety and autocomplete functionality
 
+
+###########################################################################
+#                             General
+###########################################################################
+
+# The dict for a token return
+class TokenReturn(TypedDict):
+    address:    str
+    symbol:     str
+    decimals:   int
+
+
 ###########################################################################
 #                             ABI
 ###########################################################################
@@ -73,6 +85,8 @@ class SwapParser(Protocol):
         tx_hash:  str,
         w3:       Web3,
         abi:      list[AbiEntry],
+        token0:   TokenReturn,
+        token1:   TokenReturn
     ) -> SwapRecord | None:
         ...
 
@@ -90,14 +104,4 @@ class DexConfig(TypedDict):
     Parser:      SwapParser
     Version:     str
 
-
-###########################################################################
-#                             General
-###########################################################################
-
-# The dict for a token return
-class TokenReturn(TypedDict):
-    address:     NotRequired[str]
-    symbol:     str
-    decimals:   int
 
