@@ -54,16 +54,16 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
 
         if amount0 > 0 and amount1 < 0:
             amount_in = amount0 / 10**token0['decimals']
-            amount_out = amount1 / 10**token1['decimals']
+            amount_out = abs(amount1 / 10**token1['decimals'])
             token_in = token0['address']
             token_out = token1['address']
-            direction = 'right'
+            direction = 'left'
         elif amount1 > 0 and amount0 < 0:
             amount_in = amount1 / 10**token1['decimals']
-            amount_out = amount0 / 10**token0['decimals']
+            amount_out = abs(amount0 / 10**token0['decimals'])
             token_in = token1['address']
             token_out = token0['address']
-            direction = 'left'
+            direction = 'right'
         else:
             return None
 
