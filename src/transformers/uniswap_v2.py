@@ -21,24 +21,24 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
         else:
             amount_out = Decimal(amount1_out) / Decimal(10**token1['decimals'])
 
-        direction = 'left' if amount0_out > 0 else 'right'
-
         token_in = token0 if amount0_in > 0 else token1
         token_out = token0 if amount0_out > 0 else token1
+
+        direction = 'left' if token_out['address'] == token0['address'] else 'right'
 
         sender = Web3.to_checksum_address('0x' + log['topics'][1].hex()[-40:])
         to_address = Web3.to_checksum_address('0x' + log['topics'][2].hex()[-40:])
 
         if token_in['symbol'] in chain_config['stable_symbols']:
-            base_value, base_value_type, base_value_token = str(amount_in), 'stable', token_in
+            base_value, base_value_type, base_value_token, base_value_role = str(amount_in), 'stable', token_in, 'in'
         elif token_out['symbol'] in chain_config['stable_symbols']:
-            base_value, base_value_type, base_value_token = str(amount_out), 'stable', token_out
+            base_value, base_value_type, base_value_token, base_value_role = str(amount_out), 'stable', token_out, 'out'
         elif Web3.to_checksum_address(token_in['address']) == chain_config['native_token']:
-            base_value, base_value_type, base_value_token = str(amount_in), 'native', token_in
+            base_value, base_value_type, base_value_token, base_value_role = str(amount_in), 'native', token_in, 'in'
         elif Web3.to_checksum_address(token_out['address']) == chain_config['native_token']:
-            base_value, base_value_type, base_value_token = str(amount_out), 'native', token_out
+            base_value, base_value_type, base_value_token, base_value_role = str(amount_out), 'native', token_out, 'out'
         else:
-            base_value, base_value_type, base_value_token = None, None, None
+            base_value, base_value_type, base_value_token, base_value_role = None, None, None, None
 
         swap: SwapRecord = {
             'amount_in': str(amount_in),
@@ -57,6 +57,7 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             'base_value': base_value,
             'base_value_type': base_value_type,
             'base_value_token': base_value_token,
+            'base_value_role': base_value_role
         }
 
         return swap

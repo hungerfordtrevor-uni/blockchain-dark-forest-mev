@@ -84,9 +84,10 @@ class SwapRecord(TypedDict):
     protocol: NotRequired[str]
     price_token1_per_token0: NotRequired[str]
     price_token0_per_token1: NotRequired[str]
-    base_value:         NotRequired[str|None]
-    base_value_type:    NotRequired[str|None]
-    base_value_token:   NotRequired[TokenReturn|None]
+    base_value: NotRequired[str|None]
+    base_value_type: NotRequired[str|None]
+    base_value_token: NotRequired[TokenReturn|None]
+    base_value_role: NotRequired[str|None] 
 
 # This is the standard format for any parser. This opens up our model to being
 # extensible
