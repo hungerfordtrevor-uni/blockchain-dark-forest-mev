@@ -334,8 +334,8 @@ def fetch_and_store_swaps_for_block(
                     to_address=swap['to_address'],
                     token0=swap['token0'],
                     token1=swap['token1'],
-                    token_in=swap['token_in'],
-                    token_out=swap['token_out'],
+                    token_in=swap['token_in']['address'],
+                    token_out=swap['token_out']['address'],
                     amount_in=swap['amount_in'],
                     amount_out=swap['amount_out'],
                     fee_tier=swap['fee_tier'],
@@ -350,6 +350,11 @@ def fetch_and_store_swaps_for_block(
             except Exception as e:
                 print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
                 continue
+
+    # Now do the USDC calculations for the entire block
+    for swap in swaps_found:
+
+
 
     return swaps_found
 

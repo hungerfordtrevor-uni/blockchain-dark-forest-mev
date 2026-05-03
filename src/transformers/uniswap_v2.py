@@ -40,8 +40,8 @@ def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             'to_address': to_address,
             'token0': token0['address'],
             'token1': token1['address'],
-            'token_in': token_in['address'],
-            'token_out': token_out['address'],
+            'token_in': token_in,
+            'token_out': token_out,
             'tx_hash': tx_hash
         }
 

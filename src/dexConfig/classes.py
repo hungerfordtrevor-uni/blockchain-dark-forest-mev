@@ -66,8 +66,8 @@ class SwapRecord(TypedDict):
     to_address: str
     token0: str
     token1: str
-    token_in: str
-    token_out: str
+    token_in: TokenReturn
+    token_out: TokenReturn
     amount_in: str
     amount_out: str
     fee_tier: str
@@ -104,4 +104,11 @@ class DexConfig(TypedDict):
     Parser:      SwapParser
     Version:     str
 
+###########################################################################
+#                             CHAIN
+###########################################################################
 
+class ChainConfig(TypedDict):
+    native_token: str
+    stable_symbols: set
+    reference_token: str
