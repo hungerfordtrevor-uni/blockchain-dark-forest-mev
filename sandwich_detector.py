@@ -89,6 +89,9 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
         # to_string prevents Pandas from hiding columns with "..."
         print(results_df.to_string(index=False))
 
+        print("\n[*] Exporting results to CSV...")
+        export_to_csv(results_df)
+
     return results_df
 
 
