@@ -2,11 +2,15 @@ import sqlite3
 import pandas as pd
 
 
-def detect_sandwich_attacks(db_path='mev_data.db'):
-    print("[*] Connecting to database...")
+def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
+    """
+    Scans the local SQLite database for potential MEV sandwich attacks.
+    Identifies directional squeeze patterns (Left-Left-Right / Right-Right-Left) 
+    within a single block and liquidity pool.
+    """
+    print("[*] Connecting to MEV database...")
     conn = sqlite3.connect(db_path)
 
-    # 1. Pull the data, ordering strictly by block and the order the swaps occurred
     query = """
         SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, direction, base_value, base_value_type
         FROM swaps
@@ -15,60 +19,53 @@ def detect_sandwich_attacks(db_path='mev_data.db'):
     df = pd.read_sql_query(query, conn)
     conn.close()
 
-    print(f"[*] Loaded {len(df)} swaps. Hunting for sandwiches...")
+    print(f"[*] Loaded {len(df)} swaps. Analyzing transaction sequences...")
 
-    sandwich_attacks = []
-
-    # 2. Group the data by block and liquidity pool
+    attacks = []
     grouped = df.groupby(['block_number', 'pair_address'])
 
     for (block, pair), group in grouped:
-        # A sandwich requires at least 3 swaps in the same pool in the same block
         if len(group) < 3:
             continue
 
-        # Reset index so we can iterate cleanly through the sequence
         group = group.reset_index(drop=True)
 
-        # 3. Scan a sliding window of 3 swaps
         for i in range(len(group) - 2):
-            swap1 = group.iloc[i]     # Potential Front-run
-            swap2 = group.iloc[i+1]   # Potential Victim
-            swap3 = group.iloc[i+2]   # Potential Back-run
+            s1, s2, s3 = group.iloc[i], group.iloc[i+1], group.iloc[i+2]
 
-            # Check for the directional squeeze (Left-Left-Right OR Right-Right-Left)
-            dirs = (swap1['direction'], swap2['direction'], swap3['direction'])
-            is_llr = dirs == ('left', 'left', 'right')
-            is_rrl = dirs == ('right', 'right', 'left')
+            # Check for the directional squeeze pattern
+            dirs = (s1['direction'], s2['direction'], s3['direction'])
+            is_sandwich_pattern = dirs in [
+                ('left', 'left', 'right'), ('right', 'right', 'left')]
 
-            if is_llr or is_rrl:
-                # The attacker must be the same on swap 1 and 3. The victim (swap 2) must be different.
-                if swap1['sender'] == swap3['sender'] and swap1['sender'] != swap2['sender']:
+            if is_sandwich_pattern:
+                # The attacker must match on ends, with a different victim in the middle
+                if s1['sender'] == s3['sender'] and s1['sender'] != s2['sender']:
 
-                    # 4. The 'Tim Check': Ensure base values exist so we can calculate profit later
-                    if swap1['base_value_type'] == swap2['base_value_type'] == swap3['base_value_type'] and pd.notna(swap1['base_value_type']):
+                    # Ensure uniform base values for future profit calculations
+                    if s1['base_value_type'] == s2['base_value_type'] == s3['base_value_type'] and pd.notna(s1['base_value_type']):
 
-                        sandwich_attacks.append({
+                        attacks.append({
                             'block_number': block,
                             'pair_address': pair,
-                            'attacker_sender': swap1['sender'],
-                            'victim_sender': swap2['sender'],
-                            'frontrun_tx': swap1['tx_hash'],
-                            'victim_tx': swap2['tx_hash'],
-                            'backrun_tx': swap3['tx_hash'],
-                            'base_value_type': swap1['base_value_type'],
-                            'pattern': f"{dirs[0]}-{dirs[1]}-{dirs[2]}"
+                            'attacker': s1['sender'],
+                            'victim': s2['sender'],
+                            'frontrun_tx': s1['tx_hash'],
+                            'victim_tx': s2['tx_hash'],
+                            'backrun_tx': s3['tx_hash'],
+                            'token_type': s1['base_value_type'],
+                            'pattern': "-".join(dirs)
                         })
 
-    # 5. Output the results
-    results_df = pd.DataFrame(sandwich_attacks)
+    results_df = pd.DataFrame(attacks)
 
     if results_df.empty:
-        print("[!] No clean sandwich attacks found in the current dataset.")
-        print("[!] This might be due to NULL base_values or limited scraped blocks.")
+        print("[✓] Scan complete. No clean sandwich attacks detected in this dataset.")
     else:
-        print(f"[+] Found {len(results_df)} potential sandwich attacks!")
-        print(results_df.head())
+        print(
+            f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
+        # to_string prevents Pandas from hiding columns with "..."
+        print(results_df.to_string(index=False))
 
     return results_df
 
