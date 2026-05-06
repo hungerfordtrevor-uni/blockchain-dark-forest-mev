@@ -1,5 +1,27 @@
 import sqlite3
 import pandas as pd
+import os
+from datetime import datetime
+
+
+def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
+    """
+    Exports the detected attacks DataFrame to a timestamped CSV file.
+    Creates the output directory if it does not exist.
+    """
+    if df.empty:
+        print("[*] Export skipped: No data provided.")
+        return ""
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"{output_dir}/sandwich_attacks_{timestamp}.csv"
+
+    df.to_csv(filename, index=False)
+    print(f"[✓] Export successful: {len(df)} records saved to {filename}")
+
+    return filename
 
 
 def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
