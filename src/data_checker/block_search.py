@@ -34,13 +34,6 @@ def get_block_range_for_dates(w3, start_date, end_date):
     """
     Resolve a datetime range into a corresponding block number range
     using a Web3 provider connection.
-
-    NOTE:
-        This function requires an active Web3 (w3) connection.
-        It is not currently used until Web3 integration is complete.
-
-    TODO:
-        Enable this function once Web3 connection is configured in the main workflow.
     """
     if start_date > end_date:
         raise ValueError("start_date must be before end_date")
