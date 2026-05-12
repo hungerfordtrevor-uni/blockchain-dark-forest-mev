@@ -64,3 +64,58 @@ def infer_weth_price_from_swap(swap):
         return None
 
     return base_value / weth_amount
+
+def normalise_native_swap(swap, weth_price):
+
+    """
+
+    Convert native swap value into USD.
+
+    """
+
+    if swap["base_value_type"] != "native":
+
+        return None
+
+    native_value = float(swap["base_value"])
+
+    return native_value * weth_price
+
+def normalise_transaction_swaps(swaps):
+
+    """
+    Normalise native swaps in a transaction
+    using inferred WETH/USD price.
+    """
+    weth_price = None
+
+    # first pass:
+    # find a stable WETH swap
+
+    for swap in swaps:
+
+        inferred_price = infer_weth_price_from_swap(swap)
+
+        if inferred_price is not None:
+            weth_price = inferred_price
+            break
+
+    # cannot infer price
+    if weth_price is None:
+
+        return swaps
+
+    # second pass:
+    # normalise native swaps
+
+    for swap in swaps:
+
+        if swap["base_value_type"] == "native":
+
+            swap["normalised_usd_value"] = normalise_native_swap(
+                swap,
+                weth_price
+
+            )
+
+    return swaps
