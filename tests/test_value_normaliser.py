@@ -3,6 +3,7 @@ from src.transformers.value_normaliser import has_stable_and_native
 from src.transformers.value_normaliser import infer_weth_price_from_swap
 from src.transformers.value_normaliser import normalise_native_swap
 from src.transformers.value_normaliser import normalise_transaction_swaps
+from src.transformers.value_normaliser import calculate_transaction_usd_total
 
 def test_group_swaps_by_transaction():
 
@@ -76,7 +77,6 @@ def test_normalise_native_swap():
     swap = {
 
         "base_value_type": "native",
-
         "base_value": "0.5",
 
     }
@@ -92,44 +92,49 @@ def test_normalise_transaction_swaps():
     swaps = [
 
         {
-
             "tx_hash": "tx1",
-
             "base_value_type": "stable",
-
             "base_value": "1000",
-
             "token_in": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-
             "token_out": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
-
             "amount_in": "1000",
-
             "amount_out": "0.5",
 
         },
 
         {
-
             "tx_hash": "tx1",
-
             "base_value_type": "native",
-
             "base_value": "0.25",
-
             "token_in": "POWR",
-
             "token_out": "WETH",
-
         }
-
     ]
 
     result = normalise_transaction_swaps(swaps)
-
     native_swap = result[1]
 
     assert native_swap["normalised_usd_value"] == 500
+
+def test_calculate_transaction_usd_total():
+
+    swaps = [
+
+        {
+            "base_value_type": "stable",
+            "base_value": "1000",
+        },
+
+        {
+            "base_value_type": "native",
+            "normalised_usd_value": 500,
+        }
+    ]
+
+    total = calculate_transaction_usd_total(swaps)
+
+    assert total == 1500
+
 
 if __name__ == "__main__":
     test_group_swaps_by_transaction()
@@ -138,4 +143,6 @@ if __name__ == "__main__":
     test_infer_weth_price_from_swap()
     test_normalise_native_swap()
     test_normalise_transaction_swaps()
+    test_calculate_transaction_usd_total()
+    
     print("All tests passed")

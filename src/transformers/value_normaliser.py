@@ -119,3 +119,16 @@ def normalise_transaction_swaps(swaps):
             )
 
     return swaps
+
+def calculate_transaction_usd_total(swaps):
+
+    total = 0
+
+    for swap in swaps:
+        if swap["base_value_type"] == "stable":
+            total += float(swap["base_value"])
+
+        elif "normalised_usd_value" in swap:
+            total += float(swap["normalised_usd_value"])
+
+    return total
