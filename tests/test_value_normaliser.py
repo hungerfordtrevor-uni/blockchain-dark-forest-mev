@@ -1,5 +1,6 @@
 from src.transformers.value_normaliser import group_swaps_by_transaction
 from src.transformers.value_normaliser import has_stable_and_native
+from src.transformers.value_normaliser import infer_weth_price_from_swap
 
 
 def test_group_swaps_by_transaction():
@@ -53,9 +54,26 @@ def test_has_stable_and_native_transaction_example():
 
     assert has_stable_and_native(swaps) is True
 
+def test_infer_weth_price_from_swap():
+
+    swap = {
+        "base_value_type": "stable",
+        "base_value": "1000",
+
+        "token_in": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "token_out": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+
+        "amount_in": "1000",
+        "amount_out": "0.5",
+    }
+
+    price = infer_weth_price_from_swap(swap)
+
+    assert price == 2000
 
 if __name__ == "__main__":
     test_group_swaps_by_transaction()
     test_has_stable_and_native_true()
     test_has_stable_and_native_transaction_example()
+    test_infer_weth_price_from_swap()
     print("All tests passed")
