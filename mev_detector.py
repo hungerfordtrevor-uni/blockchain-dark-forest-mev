@@ -129,6 +129,57 @@ def validate_args(args) -> str:
 
     return valid_dates
 
+
+def process_requested_block_data(
+    w3,
+    conn,
+    start_timestamp: int,
+    end_timestamp: int,
+    start_block: int,
+    end_block: int,
+    refresh_data: bool = False,
+    max_blocks: int | None = None,
+):
+    """
+    SCRUM-75: Process only missing blocks unless the user requests a refresh.
+    """
+    requested_end_block = end_block
+    if max_blocks is not None:
+        requested_end_block = min(end_block, start_block + max_blocks - 1)
+
+    data_check = conn.check_block_data_complete(
+        start_timestamp,
+        end_timestamp,
+        expected_start_block=start_block,
+        expected_end_block=requested_end_block,
+    )
+    if data_check["complete"] and not refresh_data:
+        print(
+            "[+] Database already contains the complete requested block range "
+            f"({data_check['stored_block_count']} blocks)."
+        )
+        return False
+
+    if not data_check["complete"]:
+        missing_count = len(data_check["missing_blocks"])
+        print(
+            "[*] Database is missing requested block data: "
+            f"{data_check['stored_block_count']}/"
+            f"{data_check['expected_block_count']} blocks stored."
+        )
+        if missing_count:
+            preview = data_check["missing_blocks"][:10]
+            suffix = "..." if missing_count > len(preview) else ""
+            print(f"[*] Missing blocks ({missing_count}): {preview}{suffix}")
+
+    if refresh_data:
+        sc.process_block_range(w3, conn, start_block, end_block, max_blocks=max_blocks)
+    else:
+        sc.process_blocks(w3, conn, data_check["missing_blocks"])
+
+    return True
+
+
 def main():
     args = parse_args()
     datetype = validate_args(args)
@@ -206,10 +257,20 @@ def main():
         conn.close()
         return
 
-    sc.process_block_range(w3, conn, start_block, end_block, max_blocks=args.max_blocks)
+    processed_blocks = process_requested_block_data(
+        w3,
+        conn,
+        start_timestamp,
+        end_timestamp,
+        start_block,
+        end_block,
+        refresh_data=args.refresh_data,
+        max_blocks=args.max_blocks,
+    )
 
     conn.close()
-    print("[+] Finished processing requested date range.")
+    if processed_blocks:
+        print("[+] Finished processing requested date range.")
 
     # Check database for date range
 

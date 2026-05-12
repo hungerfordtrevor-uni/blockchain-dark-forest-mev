@@ -6,7 +6,11 @@ import yaml
 DEX_ALIASES = {
     "uniswap": "uniswap",
     "uniswap v2": "uniswap",
+    "uniswap_v2": "uniswap",
     "uniswapv2": "uniswap",
+    "uniswap v3": "uniswap",
+    "uniswap_v3": "uniswap",
+    "uniswapv3": "uniswap",
     "sushiswap": "sushiswap",
     "sushi": "sushiswap",
     "balancer": "balancer",

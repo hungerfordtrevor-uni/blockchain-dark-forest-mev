@@ -2,11 +2,11 @@
 from web3 import Web3
 from web3.types import LogReceipt
 
-from src.dexConfig import DexConfig, SwapRecord, AbiEntry
-from src.transformers import uniswap_v2
+from src.dexConfig import DexConfig, SwapRecord, AbiEntry, TokenReturn
+from src.transformers import uniswap_v2, uniswap_v3
 
 # Example structure and placeholder for parsers
-def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry]) -> SwapRecord | None : return None
+def example(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn) -> SwapRecord | None : return None
 
 # The big config for all allowed DEXs and linking the custom parser to them
 DEX_CONFIG: dict[str, DexConfig] = {
@@ -14,9 +14,11 @@ DEX_CONFIG: dict[str, DexConfig] = {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
         "Version":  "v2",
-        "Factories": [
-            "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
-        ],
+        "FactoriesByChain": {
+            1: [
+                "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
+            ],
+        },
         "FactoryAbi": [
             {
                 "name": "getPair",
@@ -50,9 +52,15 @@ DEX_CONFIG: dict[str, DexConfig] = {
         ).hex(),
         "Protocol": "uniswap_v3",
         "Version":  "v3",
-        "Factories": [
-            "0x1F98431c8aD98523631AE4a59f267346ea31F984",
-        ],
+        "FactoriesByChain": {
+            1: [
+                "0x1F98431c8aD98523631AE4a59f267346ea31F984",
+            ],
+            # 11155111 is Ethereum Sepolia testnet.
+            11155111: [
+                "0x0227628f3F023bb0B980b67D528571c95c6DaC1c",
+            ],
+        },
         "FactoryAbi": [
             {
                 "name": "getPool",
@@ -83,6 +91,6 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 "stateMutability": "view", "constant": True,
             },
         ],
-        "Parser": example
+        "Parser": uniswap_v3
     },
 }

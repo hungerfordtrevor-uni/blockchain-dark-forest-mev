@@ -1,6 +1,10 @@
 import sqlite3
 from typing import TypedDict
 
+from pydantic_core.core_schema import none_schema
+
+from src.dexConfig.classes import TokenReturn
+
 DB_NAME = "mev_data.db"
 
 
@@ -8,7 +12,31 @@ class pool(TypedDict):
     exists: bool
     pool_address: str
     protocol: str
+    token0: str
+    token1: str
     fee_tier: str
+
+
+class token(TypedDict):
+    exists: bool
+    address: str
+    symbol: str
+    decimals: int
+    is_verified: int
+
+
+class BlockDataCompleteness(TypedDict):
+    complete: bool
+    requested_start_timestamp: int
+    requested_end_timestamp: int
+    expected_start_block: int | None
+    expected_end_block: int | None
+    first_stored_block: int | None
+    last_stored_block: int | None
+    stored_block_count: int
+    expected_block_count: int | None
+    missing_blocks: list[int]
+
 
 class MEVDatabase:
     """
@@ -53,6 +81,8 @@ class MEVDatabase:
             CREATE TABLE IF NOT EXISTS swaps (
                 swap_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tx_hash TEXT,
+                block_number INTEGER,
+                swap_index INTEGER,
                 pair_address TEXT,
                 sender TEXT,
                 to_address TEXT,
@@ -65,9 +95,18 @@ class MEVDatabase:
                 protocol TEXT,
                 direction TEXT,
                 fee_tier TEXT,
+                price_token1_per_token0 TEXT,
+                price_token0_per_token1 TEXT,
+                base_value TEXT,
+                base_value_type TEXT,
+                base_value_token TEXT,
+                base_value_role TEXT,
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
+        self._ensure_column(conn, "swaps", "swap_index", "INTEGER")
+        self._ensure_column(conn, "swaps", "price_token1_per_token0", "TEXT")
+        self._ensure_column(conn, "swaps", "price_token0_per_token1", "TEXT")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS pools (
@@ -90,6 +129,17 @@ class MEVDatabase:
 
         conn.commit()
         return conn
+
+    @staticmethod
+    def _ensure_column(conn, table_name: str, column_name: str, column_type: str):
+        cursor = conn.cursor()
+        cursor.execute(f"PRAGMA table_info({table_name})")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+        if column_name in existing_columns:
+            return
+
+        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+        conn.commit()
     # ==========================================
     # C - CREATE (Inserts for Trevor's Scraper)
     # ==========================================
@@ -111,13 +161,26 @@ class MEVDatabase:
         ''', (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index))
         self.conn.commit()
 
-    def insert_swap(self, tx_hash: str, pair_address: str, sender: str, to_address: str, token0: str,
-                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = ""):
+    def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
+                    token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
+                    price_token1_per_token0: str = "", price_token0_per_token1: str = "", base_value: str | None = None, base_value_type: str | None = None,
+                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None, swap_index: int = 0):
         cursor = self.conn.cursor()
         cursor.execute('''
-            INSERT INTO swaps (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (tx_hash, pair_address, sender, to_address, token0, token1, token_in, token_out, amount_in, amount_out, fee_tier, protocol, direction))
+            INSERT INTO swaps (
+                tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
+                amount_in, amount_out, fee_tier, protocol, direction,
+                price_token1_per_token0, price_token0_per_token1, 
+                block_number, base_value, base_value_type, base_value_token, base_value_role
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (
+            tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
+            amount_in, amount_out, fee_tier, protocol, direction,
+            price_token1_per_token0, price_token0_per_token1, block_number,
+            base_value, base_value_type, base_value_token['symbol'] if base_value_token is not None else None, 
+            base_value_role,
+        ))
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
@@ -128,13 +191,14 @@ class MEVDatabase:
         ''', (pool_address, protocol, token0, token1, fee_tier))
         self.conn.commit()
 
-    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int):
+    def insert_token(self, address: str, symbol: str, decimals: int, is_verified: int) -> token:
         cursor = self.conn.cursor()
         cursor.execute('''
             INSERT OR IGNORE INTO tokens (address, symbol, decimals, is_verified)
             VALUES (?, ?, ?, ?)
         ''', (address, symbol, decimals, is_verified))
         self.conn.commit()
+        return self.get_token(address)
 
         # ==========================================
     # R - READ (Data extractors requested by Tim)
@@ -150,6 +214,103 @@ class MEVDatabase:
             ORDER BY block_number ASC
         ''', (start_timestamp, end_timestamp))
         return cursor.fetchall()
+
+    def get_blocks_for_timestamp_range(self, start_timestamp: int, end_timestamp: int):
+        """Returns stored blocks between two UNIX timestamps."""
+        return self.get_distinct_blocks_in_range(start_timestamp, end_timestamp)
+
+    def get_blocks_in_block_range(self, start_block: int, end_block: int):
+        """Returns stored blocks between two block numbers."""
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT block_number, block_timestamp
+            FROM blocks
+            WHERE block_number >= ? AND block_number <= ?
+            ORDER BY block_number ASC
+        ''', (start_block, end_block))
+        return cursor.fetchall()
+
+    def get_missing_blocks_in_block_range(self, start_block: int, end_block: int) -> list[int]:
+        """SCRUM-75: Returns block numbers not currently stored in the requested block range."""
+        if start_block > end_block:
+            raise ValueError("start_block must be earlier than or equal to end_block")
+
+        rows = self.get_blocks_in_block_range(start_block, end_block)
+        stored_block_numbers = {row[0] for row in rows}
+        return self._missing_block_numbers(stored_block_numbers, start_block, end_block)
+
+    @staticmethod
+    def _missing_block_numbers(stored_block_numbers: set[int], start_block: int, end_block: int) -> list[int]:
+        return [
+            block_number
+            for block_number in range(start_block, end_block + 1)
+            if block_number not in stored_block_numbers
+        ]
+
+    def check_block_data_complete(
+        self,
+        start_timestamp: int,
+        end_timestamp: int,
+        expected_start_block: int | None = None,
+        expected_end_block: int | None = None,
+    ) -> BlockDataCompleteness:
+        """
+        Checks whether stored block data is complete for a timestamp request.
+
+        When expected_start_block and expected_end_block are supplied, the
+        checker verifies the exact block range resolved from the timestamps.
+        Without them, it checks the stored blocks returned by timestamp and
+        reports gaps inside the stored range.
+        """
+        if start_timestamp > end_timestamp:
+            raise ValueError("start_timestamp must be earlier than or equal to end_timestamp")
+
+        if (expected_start_block is None) != (expected_end_block is None):
+            raise ValueError("expected_start_block and expected_end_block must be supplied together")
+
+        if expected_start_block is not None and expected_end_block is not None:
+            if expected_start_block > expected_end_block:
+                raise ValueError("expected_start_block must be earlier than or equal to expected_end_block")
+            rows = self.get_blocks_in_block_range(expected_start_block, expected_end_block)
+            check_start_block = expected_start_block
+            check_end_block = expected_end_block
+            expected_block_count = expected_end_block - expected_start_block + 1
+        else:
+            rows = self.get_blocks_for_timestamp_range(start_timestamp, end_timestamp)
+            if rows:
+                check_start_block = rows[0][0]
+                check_end_block = rows[-1][0]
+                expected_block_count = check_end_block - check_start_block + 1
+            else:
+                check_start_block = None
+                check_end_block = None
+                expected_block_count = None
+
+        stored_block_numbers = {row[0] for row in rows}
+        if check_start_block is None or check_end_block is None:
+            missing_blocks: list[int] = []
+        else:
+            missing_blocks = self._missing_block_numbers(
+                stored_block_numbers,
+                check_start_block,
+                check_end_block,
+            )
+
+        first_stored_block = rows[0][0] if rows else None
+        last_stored_block = rows[-1][0] if rows else None
+
+        return {
+            "complete": bool(rows) and not missing_blocks,
+            "requested_start_timestamp": start_timestamp,
+            "requested_end_timestamp": end_timestamp,
+            "expected_start_block": expected_start_block,
+            "expected_end_block": expected_end_block,
+            "first_stored_block": first_stored_block,
+            "last_stored_block": last_stored_block,
+            "stored_block_count": len(rows),
+            "expected_block_count": expected_block_count,
+            "missing_blocks": missing_blocks,
+        }
 
     def get_transactions_in_range(self, start_timestamp: int, end_timestamp: int):
         """Returns all transactions that occurred between two UNIX timestamps."""
@@ -178,6 +339,40 @@ class MEVDatabase:
             print(f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
 
+    def get_token(self, address: str) -> token:
+        """
+        Returns token metadata for an address. Always check if "exists" is True
+        before reading the token values.
+        """
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT address, symbol, decimals, is_verified
+            FROM tokens
+            WHERE address = ?
+            LIMIT 1
+        ''', (address,))
+
+        row = cursor.fetchone()
+
+        if row is not None:
+            t: token = {
+                'exists': True,
+                'address': row[0],
+                'symbol': row[1],
+                'decimals': row[2],
+                'is_verified': row[3]
+            }
+        else:
+            t: token = {
+                'exists': False,
+                'address': '',
+                'symbol': '',
+                'decimals': 0,
+                'is_verified': 0
+            }
+
+        return t
+
     def get_pool(self, pool_address: str) -> pool:
         """
         Returns a dict with all the pool info. Always check if the value of key "exists" is True
@@ -188,13 +383,15 @@ class MEVDatabase:
                 'exists': bool,
                 'pool_address': str,
                 'protocol': str,
+                'token0': str,
+                'token1': str,
                 'fee_tier': str
                 }
         """
         cursor = self.conn.cursor()
 
         cursor.execute('''
-            SELECT pool_address, protocol, fee_tier
+            SELECT pool_address, protocol, token0, token1, fee_tier
             FROM pools
             WHERE pool_address = ?
             LIMIT 1
@@ -207,17 +404,38 @@ class MEVDatabase:
                 'exists': True,
                 'pool_address': row[0],
                 'protocol': row[1],
-                'fee_tier': row[2]
+                'token0': row[2],
+                'token1': row[3],
+                'fee_tier': row[4]
                 }
         else:
             p: pool = {
                 'exists': False,
                 'pool_address': '',
                 'protocol': '',
+                'token0': '',
+                'token1': '',
                 'fee_tier': ''
                 }
 
         return p
+
+    def get_token_data(self, token_address: str) -> TokenReturn | None:
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            SELECT address, symbol, decimals
+            FROM tokens
+            WHERE address = ?
+            LIMIT 1
+            ''', (token_address,))
+
+        row = cursor.fetchone()
+        if row is not None:
+            p: TokenReturn = {'address': row[0], 'symbol': row[1], 'decimals': row[2]}
+            return p
+        else:
+            return None
+        
 
     # ==========================================
     # U - UPDATE

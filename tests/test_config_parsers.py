@@ -57,6 +57,8 @@ class TestIsDexAllowed(unittest.TestCase):
 
         self.assertTrue(is_dex_allowed("Uniswap V2", config_path))
         self.assertTrue(is_dex_allowed("uniswapv2", config_path))
+        self.assertTrue(is_dex_allowed("uniswap_v2", config_path))
+        self.assertTrue(is_dex_allowed("uniswap_v3", config_path))
 
     def test_normalize_dex_name_collapses_aliases(self):
         self.assertEqual(normalize_dex_name("  UniSwap   V2 "), "uniswap")
