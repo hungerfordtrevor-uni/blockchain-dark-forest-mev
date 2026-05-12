@@ -20,6 +20,7 @@ if not w3.is_connected():
 # Test 1: Single timestamp search
 
 timestamp = 1700000000  # example timestamp
+
 print("\n--- Testing single block lookup ---")
 print("Starting block search...")
 
@@ -30,27 +31,33 @@ print(f"Block for timestamp {timestamp}: {block}")
 block_data = w3.eth.get_block(block)
 print(f"Block timestamp: {block_data.timestamp}")
 
+
 # Test 2: Range search (SCRUM-73)
 
-print("\n--- Testing block range ---")
-start_date = datetime(2023, 11, 14)
-end_date = datetime(2023, 11, 15)
-start_block, end_block = get_block_range_for_dates(w3, start_date, end_date)
+test_ranges = [
+    (datetime(2023, 11, 14), datetime(2023, 11, 15)),
+    (datetime(2023, 1, 1), datetime(2023, 1, 2)),
+    (datetime(2022, 6, 1), datetime(2022, 6, 3)),
+]
 
-print(f"Start block: {start_block}")
-print(f"End block: {end_block}")
+for start_date, end_date in test_ranges:
+    print("\n--- Testing block range ---")
+    print(f"Input: {start_date.strftime('%d-%m-%Y')} to {end_date.strftime('%d-%m-%Y')}")
 
-# sanity check
-if start_block < end_block:
-    print("Range looks valid")
+    start_block, end_block = get_block_range_for_dates(w3, start_date, end_date)
 
-else:
+    # convert timestamps to readable dates (no timezone shown)
+    start_block_data = w3.eth.get_block(start_block)
+    end_block_data = w3.eth.get_block(end_block)
 
-    print("Range is incorrect")
+    start_date_str = datetime.fromtimestamp(start_block_data.timestamp).strftime("%d-%m-%Y")
+    end_date_str = datetime.fromtimestamp(end_block_data.timestamp).strftime("%d-%m-%Y")
 
-# verify timestamps match range
-start_block_data = w3.eth.get_block(start_block)
-end_block_data = w3.eth.get_block(end_block)
+    print(f"Start block: {start_block} ({start_date_str})")
+    print(f"End block:   {end_block} ({end_date_str})")
 
-print(f"Start block timestamp: {start_block_data.timestamp}")
-print(f"End block timestamp: {end_block_data.timestamp}")
+    # sanity check
+    if start_block < end_block:
+        print("Range looks valid")
+    else:
+        print("Range is incorrect")

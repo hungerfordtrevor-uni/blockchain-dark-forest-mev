@@ -34,7 +34,6 @@ This work is completed as part of the UniSA Capstone Project.
 - Trevor Hungerford  
 - Timothy Lotus
 - Akalahandi Pasan De Silva
-- Rameen Qureshi  
 - Demi Buch
 ---
 
