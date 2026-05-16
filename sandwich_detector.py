@@ -27,14 +27,15 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
 def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
     """
     Scans the local SQLite database for potential MEV sandwich attacks.
-    Identifies directional squeeze patterns (Left-Left-Right / Right-Right-Left) 
-    within a single block and liquidity pool.
+    Identifies directional squeeze patterns by tracking explicit token flows
+    (Token A -> Token B -> Token A) within a single block and liquidity pool.
     """
     print("[*] Connecting to MEV database...")
     conn = sqlite3.connect(db_path)
 
+    # Refactored query to use token_in/token_out and swap_index
     query = """
-        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, direction, base_value, base_value_type
+        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, token_in, token_out, base_value, base_value_type
         FROM swaps
         ORDER BY block_number ASC, swap_index ASC
     """
@@ -55,10 +56,14 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
         for i in range(len(group) - 2):
             s1, s2, s3 = group.iloc[i], group.iloc[i+1], group.iloc[i+2]
 
-            # Check for the directional squeeze pattern
-            dirs = (s1['direction'], s2['direction'], s3['direction'])
-            is_sandwich_pattern = dirs in [
-                ('left', 'left', 'right'), ('right', 'right', 'left')]
+            # REFACTORED LOGIC: Track exact token flow instead of "left/right"
+            # 1. Front-run and Victim must be buying the same token (Token B) with the same token (Token A)
+            frontrun_match = (s1['token_in'] == s2['token_in']) and (s1['token_out'] == s2['token_out'])
+            
+            # 2. Back-run must reverse the flow (Selling Token B back to Token A)
+            backrun_match = (s3['token_in'] == s1['token_out']) and (s3['token_out'] == s1['token_in'])
+
+            is_sandwich_pattern = frontrun_match and backrun_match
 
             if is_sandwich_pattern:
                 # The attacker must match on ends, with a different victim in the middle
@@ -76,7 +81,7 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
                             'victim_tx': s2['tx_hash'],
                             'backrun_tx': s3['tx_hash'],
                             'token_type': s1['base_value_type'],
-                            'pattern': "-".join(dirs)
+                            'pattern': f"{str(s1['token_in'])[:4]}->{str(s1['token_out'])[:4]} squeeze"
                         })
 
     results_df = pd.DataFrame(attacks)
@@ -84,11 +89,9 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
     if results_df.empty:
         print("[✓] Scan complete. No clean sandwich attacks detected in this dataset.")
     else:
-        print(
-            f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
-        # to_string prevents Pandas from hiding columns with "..."
+        print(f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
         print(results_df.to_string(index=False))
-
+        
         print("\n[*] Exporting results to CSV...")
         export_to_csv(results_df)
 
