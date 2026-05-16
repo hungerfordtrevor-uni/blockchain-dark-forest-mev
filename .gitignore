@@ -213,3 +213,6 @@ __marimo__/
 __pycache__/
 *.pyc
 .venv/
+
+# Local data exports
+exports/
