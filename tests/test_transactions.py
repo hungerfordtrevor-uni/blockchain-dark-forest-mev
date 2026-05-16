@@ -1,0 +1,51 @@
+import sqlite3
+
+from src.transformers.value_normaliser import (
+    normalise_transaction_swaps,
+    calculate_transaction_usd_total,
+)
+
+# Connect to the SQLite database
+conn = sqlite3.connect("mev_data.db")
+
+# Return rows as dictionaries instead of tuples
+conn.row_factory = sqlite3.Row
+cursor = conn.cursor()
+
+# Example transaction hash containing multiple swaps
+tx_hash = "7876e4e6062356ce5427fdca55d530764503c515b30a04021c7d1c12b361e24f"
+
+# Retrieve all swaps belonging to the transaction
+cursor.execute(
+    """
+    SELECT *
+    FROM swaps
+    WHERE tx_hash = ?
+    """,
+    (tx_hash,)
+)
+
+# Convert SQLite rows into normal Python dictionaries
+rows = cursor.fetchall()
+
+swaps = [dict(row) for row in rows]
+
+# Display original swap data from database
+print("RAW SWAPS")
+print(swaps)
+print()
+
+# Normalise native swap values into USD where possible
+normalised = normalise_transaction_swaps(swaps)
+
+# Display swaps after value normalisation
+print("NORMALISED SWAPS")
+print(normalised)
+print()
+
+# Calculate total USD value across all swaps in transaction
+total = calculate_transaction_usd_total(normalised)
+
+# Display final aggregated transaction value
+print("TOTAL USD VALUE")
+print(total)
