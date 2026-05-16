@@ -1,4 +1,8 @@
-WETH_ADDRESS = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+from src.dexConfig.chain_config import CHAIN_CONFIG
+
+ETHEREUM_MAINNET = 1
+
+WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"]
 
 def group_swaps_by_transaction(swaps):
     """
@@ -91,32 +95,27 @@ def normalise_transaction_swaps(swaps):
 
     # first pass:
     # find a stable WETH swap
-
     for swap in swaps:
-
         inferred_price = infer_weth_price_from_swap(swap)
-
         if inferred_price is not None:
             weth_price = inferred_price
             break
 
     # cannot infer price
     if weth_price is None:
-
+        for swap in swaps:
+            swap["normalisation_status"] = "unresolved"
         return swaps
 
     # second pass:
     # normalise native swaps
-
     for swap in swaps:
-
         if swap["base_value_type"] == "native":
-
             swap["normalised_usd_value"] = normalise_native_swap(
                 swap,
                 weth_price
-
             )
+            swap["normalisation_status"] = "normalised"
 
     return swaps
 
