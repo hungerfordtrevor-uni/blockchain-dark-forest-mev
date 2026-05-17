@@ -94,7 +94,8 @@ def normalise_transaction_swaps(swaps):
     weth_price = None
 
     # first pass:
-    # find a stable WETH swap
+    # locate a stable swap involving WETH
+    # to infer WETH/USD pricing
     for swap in swaps:
         inferred_price = infer_weth_price_from_swap(swap)
         if inferred_price is not None:
@@ -108,7 +109,8 @@ def normalise_transaction_swaps(swaps):
         return swaps
 
     # second pass:
-    # normalise native swaps
+    # convert native swap values into USD
+    # using inferred WETH price
     for swap in swaps:
         if swap["base_value_type"] == "native":
             swap["normalised_usd_value"] = normalise_native_swap(
@@ -120,6 +122,10 @@ def normalise_transaction_swaps(swaps):
     return swaps
 
 def calculate_transaction_usd_total(swaps):
+    """
+    Calculate total USD value across all swaps
+    within a transaction after normalisation.
+    """
 
     total = 0
 

@@ -32,7 +32,15 @@ swaps = [dict(row) for row in rows]
 
 # Display original swap data from database
 print("RAW SWAPS")
-print(swaps)
+
+for swap in swaps:
+    print(
+        f"{swap['base_value_type']} | "
+        f"base_value={swap['base_value']} | "
+        f"token_in={swap['token_in']} | "
+        f"token_out={swap['token_out']}"
+    )
+
 print()
 
 # Normalise native swap values into USD where possible
@@ -40,7 +48,15 @@ normalised = normalise_transaction_swaps(swaps)
 
 # Display swaps after value normalisation
 print("NORMALISED SWAPS")
-print(normalised)
+
+for swap in normalised:
+    print(
+        f"{swap['base_value_type']} | "
+        f"base_value={swap['base_value']} | "
+        f"normalised={swap.get('normalised_usd_value')} | "
+        f"status={swap.get('normalisation_status')}"
+    )
+
 print()
 
 # Calculate total USD value across all swaps in transaction

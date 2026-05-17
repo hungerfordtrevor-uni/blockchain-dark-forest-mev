@@ -107,6 +107,8 @@ class MEVDatabase:
         self._ensure_column(conn, "swaps", "swap_index", "INTEGER")
         self._ensure_column(conn, "swaps", "price_token1_per_token0", "TEXT")
         self._ensure_column(conn, "swaps", "price_token0_per_token1", "TEXT")
+        self._ensure_column(conn, "swaps", "normalised_usd_value", "REAL")
+        self._ensure_column(conn, "swaps", "normalisation_status", "TEXT")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS pools (
@@ -449,6 +451,33 @@ class MEVDatabase:
             SET fee_tier = ? 
             WHERE pool_address = ?
         ''', (new_fee_tier, pool_address))
+        self.conn.commit()
+
+    def update_swap_normalisation(
+        self,
+        swap_id: int,
+        normalised_usd_value: float | None,
+        normalisation_status: str
+        ):
+
+        """
+        Update a swap row with normalised USD values
+        and processing status.
+        """
+
+        cursor = self.conn.cursor()
+        cursor.execute('''
+            UPDATE swaps
+            SET normalised_usd_value = ?,
+                normalisation_status = ?
+            WHERE swap_id = ?
+            ''',
+            (
+                normalised_usd_value,
+                normalisation_status,
+                swap_id
+            )
+        )
         self.conn.commit()
 
     # ==========================================
