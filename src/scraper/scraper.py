@@ -358,7 +358,9 @@ def fetch_and_store_swaps_for_block(
                     base_value=swap.get('base_value'),
                     base_value_type=swap.get('base_value_type'),
                     base_value_token=swap.get('base_value_token'),
-                    base_value_role=swap.get('base_value_role')
+                    base_value_role=swap.get('base_value_role'),
+                    normalised_usd_value=swap.get("normalised_usd_value"),
+                    normalisation_status=swap.get("normalisation_status"),
                     )
 
                 swaps_found += 1

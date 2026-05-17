@@ -1,5 +1,5 @@
 import sqlite3
-
+from src.database.database import MEVDatabase
 from src.transformers.value_normaliser import (
     normalise_transaction_swaps,
     calculate_transaction_usd_total,
@@ -7,6 +7,7 @@ from src.transformers.value_normaliser import (
 
 # Connect to the SQLite database
 conn = sqlite3.connect("mev_data.db")
+db = MEVDatabase()
 
 # Return rows as dictionaries instead of tuples
 conn.row_factory = sqlite3.Row
@@ -45,6 +46,14 @@ print()
 
 # Normalise native swap values into USD where possible
 normalised = normalise_transaction_swaps(swaps)
+
+# Write normalised values back into database
+for swap in normalised:
+    db.update_swap_normalisation(
+        swap_id=swap["swap_id"],
+        normalised_usd_value=swap.get("normalised_usd_value"),
+        normalisation_status=swap.get("normalisation_status", "unknown")
+    )
 
 # Display swaps after value normalisation
 print("NORMALISED SWAPS")
