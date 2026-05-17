@@ -105,7 +105,17 @@ def normalise_transaction_swaps(swaps):
     # cannot infer price
     if weth_price is None:
         for swap in swaps:
-            swap["normalisation_status"] = "unresolved"
+            # Stable swaps are already USD-valued
+            if swap["base_value_type"] == "stable":
+                swap["normalised_usd_value"] = float(
+                    swap["base_value"]
+                )
+                swap["normalisation_status"] = "already_stable"
+
+            # Native swaps still unresolved
+            else:
+                swap["normalised_usd_value"] = None
+                swap["normalisation_status"] = "unresolved"
         return swaps
 
     # second pass:

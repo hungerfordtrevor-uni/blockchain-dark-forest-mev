@@ -10,6 +10,7 @@ from src.tokens import (
     get_token_symbol,
     ERC20_SYMBOL_ABI
 )
+from src.transformers import normalise_transaction_swaps
 
 
 # Keeps track of warnings we have already printed, so we do not print the same
@@ -335,6 +336,12 @@ def fetch_and_store_swaps_for_block(
                     if pool['protocol'] == 'uniswap_v2':
                         print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                     continue
+
+                # Normalise swap values where possible
+                normalised_swaps = normalise_transaction_swaps([swap])
+
+                # Retrieve updated swap
+                swap = normalised_swaps[0]
 
                 # Insert parsed swap
                 conn.insert_swap(
