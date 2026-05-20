@@ -22,75 +22,44 @@ class Credentials():
         # Load the environment variables
         dotenv.load_dotenv("../../.env")
 
-        # Load and parse Alchemy keys and rates
-        alchemy_keys = os.environ.get("API_ALCHEMY")
-        if alchemy_keys is not None:
-            alchemy_keys = [x.strip() for x in alchemy_keys.split(",")]
-        alchemy_rates = os.environ.get("RATE_ALCHEMY")
-        if alchemy_rates is not None:
-            alchemy_rates = [x.strip() for x in alchemy_rates.split(",")]
-        if alchemy_rates is None or alchemy_keys is None or len(alchemy_rates) != len(alchemy_keys):
-            alchemy_keys = []
-            alchemy_rates = []
+        # Build a mapping dict to control data extraction
+        mappings = dict()
+        mappings["Alchemy"] = {"url": "URL_ALCHEMY", "keys": "API_ALCHEMY", "rates": "RATE_ALCHEMY"}
+        mappings["Etherscan"] = {"url": "URL_ETHERSCAN", "keys": "API_ETHERSCAN", "rates": "RATE_ETHERSCAN"}
+        mappings["Infura"] = {"url": "URL_INFURA", "keys": "API_INFURA", "rates": "RATE_INFURA"}
 
-        # Load and parse Etherscan keys and rates
-        etherscan_keys = os.environ.get("API_ETHERSCAN")
-        if etherscan_keys is not None:
-            etherscan_keys = [x.strip() for x in etherscan_keys.split(",")]
-        etherscan_rates = os.environ.get("RATE_ETHERSCAN")
-        if etherscan_rates is not None:
-            etherscan_rates = [x.strip() for x in etherscan_rates.split(",")]
-        if etherscan_rates is None or etherscan_keys is None or len(etherscan_rates) != len(etherscan_keys):
-            etherscan_keys = []
-            etherscan_rates = []
-
-        # Load and parse Infura keys and rates
-        infura_keys = os.environ.get("API_INFURA")
-        if infura_keys is not None:
-            infura_keys = [x.strip() for x in infura_keys.split(",")]
-        infura_rates = os.environ.get("RATE_INFURA")
-        if infura_rates is not None:
-            infura_rates = [x.strip() for x in infura_rates.split(",")]
-        if infura_rates is None or infura_keys is None or len(infura_rates) != len(infura_keys):
-            infura_keys = []
-            infura_rates = []
-
-        # Build credential dict
-        url = os.environ.get("URL_ALCHEMY")
-        for idx, key in enumerate(alchemy_keys):
-            k = {
-                    "provider": "Alchemy",
-                    "api-key": key,
-                    "url": url,
-                    "rate-per-second": self.__rate_parser__(alchemy_keys[idx])
-                }
-            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+        # Extract data
+        for k, v in mappings.items():
+            # read keys and rates and split them
+            keys = os.environ.get(v['keys'])
+            if keys is None:
                 continue
-            self.__credentials.append(k)
-
-        url = os.environ.get("URL_ETHERSCAN")
-        for idx, key in enumerate(etherscan_keys):
-            k = {
-                    "provider": "Etherscan",
-                    "api-key": key,
-                    "url": url,
-                    "rate-per-second": self.__rate_parser__(etherscan_keys[idx])
-                }
-            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+            rates = os.environ.get(v['rates'])
+            if rates is None:
                 continue
-            self.__credentials.append(k)
-
-        url = os.environ.get("URL_INFURA")
-        for idx, key in enumerate(infura_keys):
-            k = {
-                    "provider": "Infura",
-                    "api-key": key,
-                    "url": url,
-                    "rate-per-second": self.__rate_parser__(infura_keys[idx])
-                }
-            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+            keys = [x.strip() for x in keys.split(",")]
+            rates = [x.strip() for x in rates.split(",")]
+            # Next if there is a mismatch in length
+            if len(keys) != len(rates):
                 continue
-            self.__credentials.append(k)
+            
+            # Parse the url
+            url = os.environ.get(v['url'])
+            if url is not None:
+                url = url if url[-1] == "/" else url+"/"
+
+            # Process the keys and build credentials
+            for idx, key in enumerate(keys):
+                k = {
+                        "provider": "Alchemy",
+                        "api-key": key,
+                        "url": url,
+                        "rate-per-second": self.__rate_parser__(rates[idx])
+                    }
+                if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+                    continue
+                # all successful, add it to the credentials
+                self.__credentials.append(k)
 
         # Sort all the keys by fastest first
         self.__credentials.sort(key=lambda x: x["rate-per-second"], reverse=True)
