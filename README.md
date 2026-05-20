@@ -2,11 +2,7 @@
 
 ## Important instructions
 
-Upon cloning this repository, ensure you run the below command to ensure the config file is not tracked. This is to prevent any accidental publishing of api keys to the repository
-
-`git update-index --skip-worktree config.yaml`
-
-`config.yaml` also controls which DEX parsers are enabled through `allowed-dexes`. If `allowed-dexes` is missing or empty, no DEX parsers will run.
+[To be reviewed] `config.yaml` also controls which DEX parsers are enabled through `allowed-dexes`. If `allowed-dexes` is missing or empty, no DEX parsers will run.
 
 ---
 

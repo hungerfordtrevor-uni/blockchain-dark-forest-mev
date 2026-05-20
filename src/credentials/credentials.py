@@ -20,7 +20,7 @@ class Credentials():
         self.__credentials = []
         
         # Load the environment variables
-        dotenv.load_dotenv("../../.env")
+        dotenv.load_dotenv()
 
         # Build a mapping dict to control data extraction
         mappings = dict()
@@ -184,7 +184,7 @@ class Credentials():
         try:
             # Send POST request to the provider (e.g. Alchemy/Infura)
             # timeout prevents the program from hanging indefinitely
-            response = requests.post(cred["url"], json=payload, timeout=5)
+            response = requests.post(cred["url"]+cred["api-key"], json=payload, timeout=5)
 
             # Check for HTTP-level errors (e.g. 401, 403, 500)
             if response.status_code != 200:
