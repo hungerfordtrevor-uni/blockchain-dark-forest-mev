@@ -1,6 +1,8 @@
+import string
 import yaml
-import json
 import requests
+import dotenv
+import os
 
 class Credentials():
     """
@@ -15,8 +17,44 @@ class Credentials():
         failCredential(): Update a credential as failed / invalid and cycle to the next available key
     """
     def __init__(self) -> None:
-        with open('config.yaml', 'r') as file:
-            self.__credentials = yaml.safe_load(file)
+        # Load the environment variables
+        dotenv.load_dotenv("../../.env")
+
+        # Load and parse Alchemy keys and rates
+        alchemy_keys = os.environ.get("API_ALCHEMY")
+        if alchemy_keys is not None:
+            alchemy_keys = [x.strip() for x in alchemy_keys.split(",")]
+        alchemy_rates = os.environ.get("RATE_ALCHEMY")
+        if alchemy_rates is not None:
+            alchemy_rates = [x.strip() for x in alchemy_rates.split(",")]
+        if alchemy_rates is None or alchemy_keys is None or len(alchemy_rates) != len(alchemy_keys):
+            alchemy_keys = None
+            alchemy_rates = None
+
+        # Load and parse Etherscan keys and rates
+        etherscan_keys = os.environ.get("API_ETHERSCAN")
+        if etherscan_keys is not None:
+            etherscan_keys = [x.strip() for x in etherscan_keys.split(",")]
+        etherscan_rates = os.environ.get("RATE_ETHERSCAN")
+        if etherscan_rates is not None:
+            etherscan_rates = [x.strip() for x in etherscan_rates.split(",")]
+        if etherscan_rates is None or etherscan_keys is None or len(etherscan_rates) != len(etherscan_keys):
+            etherscan_keys = None
+            etherscan_rates = None
+
+        # Load and parse Infura keys and rates
+        infura_keys = os.environ.get("API_INFURA")
+        if infura_keys is not None:
+            infura_keys = [x.strip() for x in infura_keys.split(",")]
+        infura_rates = os.environ.get("RATE_INFURA")
+        if infura_rates is not None:
+            infura_rates = [x.strip() for x in infura_rates.split(",")]
+        if infura_rates is None or infura_keys is None or len(infura_rates) != len(infura_keys):
+            infura_keys = None
+            infura_rates = None
+
+        # Build credential dict
+
 
         # Extract only the credentials from the config
         self.__credentials = self.__credentials["credentials"]
