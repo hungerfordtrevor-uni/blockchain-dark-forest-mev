@@ -17,6 +17,8 @@ class Credentials():
         failCredential(): Update a credential as failed / invalid and cycle to the next available key
     """
     def __init__(self) -> None:
+        self.__credentials = []
+        
         # Load the environment variables
         dotenv.load_dotenv("../../.env")
 
@@ -28,8 +30,8 @@ class Credentials():
         if alchemy_rates is not None:
             alchemy_rates = [x.strip() for x in alchemy_rates.split(",")]
         if alchemy_rates is None or alchemy_keys is None or len(alchemy_rates) != len(alchemy_keys):
-            alchemy_keys = None
-            alchemy_rates = None
+            alchemy_keys = []
+            alchemy_rates = []
 
         # Load and parse Etherscan keys and rates
         etherscan_keys = os.environ.get("API_ETHERSCAN")
@@ -39,8 +41,8 @@ class Credentials():
         if etherscan_rates is not None:
             etherscan_rates = [x.strip() for x in etherscan_rates.split(",")]
         if etherscan_rates is None or etherscan_keys is None or len(etherscan_rates) != len(etherscan_keys):
-            etherscan_keys = None
-            etherscan_rates = None
+            etherscan_keys = []
+            etherscan_rates = []
 
         # Load and parse Infura keys and rates
         infura_keys = os.environ.get("API_INFURA")
@@ -50,10 +52,19 @@ class Credentials():
         if infura_rates is not None:
             infura_rates = [x.strip() for x in infura_rates.split(",")]
         if infura_rates is None or infura_keys is None or len(infura_rates) != len(infura_keys):
-            infura_keys = None
-            infura_rates = None
+            infura_keys = []
+            infura_rates = []
 
         # Build credential dict
+        url = os.environ.get("URL_ALCHEMY")
+        for idx, key in enumerate(alchemy_keys):
+            self.__credentials.append({
+                "provider": "Alchemy",
+                "api-key": key,
+                "url": url,
+                "rate-per-second": self.__rate_parser__(alchemy_keys[idx])
+                })
+
 
 
         # Extract only the credentials from the config
@@ -75,7 +86,7 @@ class Credentials():
 
             # Attempt to normalize the rate.
             try:
-                rate_per_second = self.__rate_normalizer__(cred)
+                rate_per_second = self.__rate_parser__(cred)
                 if rate_per_second == 0.0:
                     cred["is-valid"] = False
                     continue
@@ -145,31 +156,27 @@ class Credentials():
         self.api_key = self.__credentials[self.__current_credential]["api-key"]
 
 
-    def __rate_normalizer__(self, cred: dict) -> float:
+    def __rate_parser__(self, rate: str):
         """
-        This function will normalize the rate limits of a credential and return the one with the
-        highest rate
+        This function takes the rate string and parses it into the proper key and value for normalizing
         """
-        rates = []
+
+        speed, period = rate.split("/", 1)
         key_capacity = 0.95  # Percentage of max speed that they key should operate at.
 
-        # Add each key in a per second rate
-        for key, value in cred["rate-limit"].items():
-            match key:
-                case "requests-per-second": rates.append(value * key_capacity)
-                case "requests-per-minute": rates.append(value / 60 * key_capacity)
-                case "requests-per-hour": rates.append(value / 60 / 60 * key_capacity)
-                case "requests-per-day": rates.append(value / 24 / 60 / 60 * key_capacity)
-                case "requests-per-month": rates.append(value / 28 / 24 / 60 / 60 * key_capacity)
-                case _: pass
-
-        # Throw error on no valid rates
-        if len(rates) == 0:
-            raise KeyError("No valid rate limits were supplied")
-
-        # Return the highest rate
-        rates.sort(reverse=True)
-        return rates[0]
+        match period:
+            case "s"|"sec"|"second":
+                return {"rate-limit": {"requests-per-second": int(speed) * key_capacity}}
+            case "min"|"minute":
+                return {"rate-limit": {"requests-per-second": int(speed) / 60 * key_capacity}}
+            case "h"|"hour":
+                return {"rate-limit": {"requests-per-second": int(speed) / 60 / 60 * key_capacity}}
+            case "d"|"day":
+                return {"rate-limit": {"requests-per-second": int(speed) / 24 / 60 / 60 * key_capacity}}
+            case "w"|"week":
+                return {"rate-limit": {"requests-per-second": int(speed) / 7 / 24 / 60 / 60 * key_capacity}}
+            case "m"|"month":
+                return {"rate-limit": {"requests-per-second": int(speed) / 28 / 24 / 60 / 60 * key_capacity}}
 
     def __test_connection__(self, cred: dict) -> bool:
         """
