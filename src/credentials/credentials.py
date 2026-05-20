@@ -58,17 +58,42 @@ class Credentials():
         # Build credential dict
         url = os.environ.get("URL_ALCHEMY")
         for idx, key in enumerate(alchemy_keys):
-            self.__credentials.append({
-                "provider": "Alchemy",
-                "api-key": key,
-                "url": url,
-                "rate-per-second": self.__rate_parser__(alchemy_keys[idx])
-                })
+            k = {
+                    "provider": "Alchemy",
+                    "api-key": key,
+                    "url": url,
+                    "rate-per-second": self.__rate_parser__(alchemy_keys[idx])
+                }
+            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+                continue
+            self.__credentials.append(k)
 
+        url = os.environ.get("URL_ETHERSCAN")
+        for idx, key in enumerate(etherscan_keys):
+            k = {
+                    "provider": "Etherscan",
+                    "api-key": key,
+                    "url": url,
+                    "rate-per-second": self.__rate_parser__(etherscan_keys[idx])
+                }
+            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+                continue
+            self.__credentials.append(k)
 
+        url = os.environ.get("URL_INFURA")
+        for idx, key in enumerate(infura_keys):
+            k = {
+                    "provider": "Infura",
+                    "api-key": key,
+                    "url": url,
+                    "rate-per-second": self.__rate_parser__(infura_keys[idx])
+                }
+            if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+                continue
+            self.__credentials.append(k)
 
-        # Extract only the credentials from the config
-        self.__credentials = self.__credentials["credentials"]
+        # Sort all the keys by fastest first
+        self.__credentials.sort(key=lambda x: x["rate-per-second"], reverse=True)
 
         # Format each credential with the two following attributes.
         # - A valid flag that disables upon failure. Resets with each run
@@ -84,16 +109,7 @@ class Credentials():
                 cred["is-valid"] = False
                 continue
 
-            # Attempt to normalize the rate.
             try:
-                rate_per_second = self.__rate_parser__(cred)
-                if rate_per_second == 0.0:
-                    cred["is-valid"] = False
-                    continue
-
-                # Save the rate into the credential and ark it as valid
-                cred["rate-per-second"] = rate_per_second
-
                 # Test API key connection ---
                 if not self.__test_connection__(cred):
                     cred["is-valid"] = False
