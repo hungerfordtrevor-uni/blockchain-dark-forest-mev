@@ -37,10 +37,13 @@ Rate limits are also comma separated lists, and are expected to be the same leng
 
 The URL expects all keys from that API provider to be compatible with it. If the api provider includes the API keys in the url, these must be separated from it.
 
-### Examples:
+### Example:
+.env file
+```
 API_ALCHEMY=apikey1,apikey2
 RATE_ALCHEMY=3/sec,500/min
 URL_ALCHEMY=https://eth-mainnet.g.alchemy.com/v2/
+```
 
 ---
 
