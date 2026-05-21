@@ -61,6 +61,7 @@ SYMBOL_CALLDATA = Web3.keccak(text="symbol()")[:4]
 DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
 GET_PAIR_SELECTOR = Web3.keccak(text="getPair(address,address)")[:4]
 GET_POOL_SELECTOR = Web3.keccak(text="getPool(address,address,uint24)")[:4]
+SWAP_BLOCK_CHUNK_SIZE = 100
 
 
 def hex_value(value) -> str:
@@ -260,9 +261,27 @@ def is_DEX_from_this_factory(
     return False
 
 
-def fetch_swap_logs_for_block(
+def int_value(value) -> int:
+    if isinstance(value, int):
+        return value
+    if hasattr(value, "hex"):
+        return int(value.hex(), 16)
+    if isinstance(value, str) and value.startswith("0x"):
+        return int(value, 16)
+    return int(value)
+
+
+def log_block_number(log, default_block_number: int) -> int:
+    block_number = log.get('blockNumber')
+    if block_number is None:
+        return default_block_number
+    return int_value(block_number)
+
+
+def fetch_swap_logs_for_block_range(
     w3: Web3,
-    block_number: int,
+    start_block: int,
+    end_block: int,
     enabled_dex_config,
 ):
     logs = []
@@ -274,26 +293,44 @@ def fetch_swap_logs_for_block(
     }
 
     swap_topics = sorted({data["Keccak"] for data in enabled_dex_config.values()})
-    for topic in swap_topics:
+
+    def fetch_topic_range(topic: str, range_start: int, range_end: int):
         try:
             stats["log_rpc_queries"] += 1
             query_started_at = time.perf_counter()
             topic_logs = w3.eth.get_logs({
-                "fromBlock": block_number,
-                "toBlock": block_number,
+                "fromBlock": range_start,
+                "toBlock": range_end,
                 "topics": [topic],
             })
             stats["log_query_seconds"] += time.perf_counter() - query_started_at
+            return list(topic_logs)
         except Exception as e:
-            print(f"[!] Failed to fetch swap logs for block {block_number}, topic {topic}: {e}")
-            stats["log_query_failures"] += 1
-            continue
+            if range_start < range_end:
+                midpoint = (range_start + range_end) // 2
+                left_logs = fetch_topic_range(topic, range_start, midpoint)
+                right_logs = fetch_topic_range(topic, midpoint + 1, range_end)
+                return left_logs + right_logs
 
+            print(f"[!] Failed to fetch swap logs for block {range_start}, topic {topic}: {e}")
+            stats["log_query_failures"] += 1
+            return []
+
+    for topic in swap_topics:
+        topic_logs = fetch_topic_range(topic, start_block, end_block)
         logs.extend(topic_logs)
         stats["candidate_logs"] += len(topic_logs)
 
-    logs.sort(key=lambda log: log.get("logIndex", 0))
+    logs.sort(key=lambda log: (log_block_number(log, start_block), log.get("logIndex", 0)))
     return logs, stats
+
+
+def fetch_swap_logs_for_block(
+    w3: Web3,
+    block_number: int,
+    enabled_dex_config,
+):
+    return fetch_swap_logs_for_block_range(w3, block_number, block_number, enabled_dex_config)
 
 
 def protocol_for_log(log, enabled_dex_config):
@@ -621,10 +658,11 @@ def prefetch_factory_verifications(
     return verification_cache
 
 
-def fetch_and_store_swaps_for_block(
+def fetch_and_store_swaps_for_block_range(
     w3: Web3,
     conn: MEVDatabase,
-    block_number: int,
+    start_block: int,
+    end_block: int,
     config_path: str = "config.yaml"
 ):
     """
@@ -645,10 +683,12 @@ def fetch_and_store_swaps_for_block(
     # This is the network we are connected to, for example:
     # 1 = Ethereum mainnet, 11155111 = Sepolia.
     chain_id = w3.eth.chain_id
+    range_label = str(start_block) if start_block == end_block else f"{start_block}-{end_block}"
+    reference_block = end_block
 
     started_at = time.perf_counter()
-    swap_logs, stats = fetch_swap_logs_for_block(w3, block_number, enabled_dex_config)
-    print(f"[*] Block {block_number} enriching {len(swap_logs)} candidate swap logs...")
+    swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
+    print(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
@@ -680,7 +720,7 @@ def fetch_and_store_swaps_for_block(
     pool_cache, pool_metadata = prefetch_pool_metadata(
         w3,
         conn,
-        block_number,
+        reference_block,
         chain_id,
         swap_logs,
         enabled_dex_config,
@@ -688,7 +728,7 @@ def fetch_and_store_swaps_for_block(
     )
     factory_verification_cache = prefetch_factory_verifications(
         w3,
-        block_number,
+        reference_block,
         chain_id,
         pool_metadata,
         enabled_dex_config,
@@ -697,7 +737,7 @@ def fetch_and_store_swaps_for_block(
     token_cache.update(prefetch_token_metadata(
         w3,
         conn,
-        block_number,
+        reference_block,
         chain_id,
         pool_metadata,
         stats,
@@ -727,6 +767,7 @@ def fetch_and_store_swaps_for_block(
             continue
 
         tx_hash = hex_value(log.get('transactionHash', ''))
+        swap_block_number = log_block_number(log, start_block)
         try:
             # Check if pool exists
             pool_cache_key = log['address'].lower()
@@ -899,7 +940,7 @@ def fetch_and_store_swaps_for_block(
                 direction=swap['direction'],
                 price_token1_per_token0=swap.get('price_token1_per_token0', ''),
                 price_token0_per_token1=swap.get('price_token0_per_token1', ''),
-                block_number=block_number,
+                block_number=swap_block_number,
                 base_value=swap.get('base_value'),
                 base_value_type=swap.get('base_value_type'),
                 base_value_token=swap.get('base_value_token'),
@@ -915,7 +956,7 @@ def fetch_and_store_swaps_for_block(
 
     elapsed_seconds = time.perf_counter() - started_at
     print(
-        f"[*] Block {block_number} swap logs: "
+        f"[*] Block(s) {range_label} swap logs: "
         f"{stats['log_rpc_queries']} log RPC queries, "
         f"{stats['candidate_logs']} candidate logs, "
         f"{swaps_found} swaps stored, "
@@ -951,6 +992,37 @@ def fetch_and_store_swaps_for_block(
     return swaps_found
 
 
+def fetch_and_store_swaps_for_block(
+    w3: Web3,
+    conn: MEVDatabase,
+    block_number: int,
+    config_path: str = "config.yaml"
+):
+    return fetch_and_store_swaps_for_block_range(w3, conn, block_number, block_number, config_path)
+
+
+def contiguous_block_chunks(block_numbers: list[int], chunk_size: int = SWAP_BLOCK_CHUNK_SIZE):
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than 0")
+
+    chunk = []
+    previous_block = None
+    for block_number in block_numbers:
+        starts_new_chunk = (
+            previous_block is not None
+            and block_number != previous_block + 1
+        )
+        if chunk and (starts_new_chunk or len(chunk) >= chunk_size):
+            yield chunk
+            chunk = []
+
+        chunk.append(block_number)
+        previous_block = block_number
+
+    if chunk:
+        yield chunk
+
+
 def process_block_range(
     w3,
     conn,
@@ -964,17 +1036,8 @@ def process_block_range(
     total_blocks = end_block - start_block + 1
     if max_blocks is not None:
         total_blocks = min(total_blocks, max_blocks)
-    total_swaps_found = 0
-
-    for i, block_number in enumerate(range(start_block, start_block + total_blocks), start=1):
-        print_block_progress(i, total_blocks, block_number)
-        
-        fetch_and_store_block(w3, conn, block_number)
-        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
-        total_swaps_found += swaps_found
-
-    print()  # move to next line after progress bar finishes
-    print(f"\n[+] Finished processing {total_blocks} blocks. Total swaps found: {total_swaps_found}")
+    block_numbers = list(range(start_block, start_block + total_blocks))
+    process_blocks(w3, conn, block_numbers)
 
 
 def process_blocks(w3, conn, block_numbers: list[int]):
@@ -988,11 +1051,14 @@ def process_blocks(w3, conn, block_numbers: list[int]):
         print("\n[+] Finished processing 0 blocks. Total swaps found: 0")
         return
 
-    for i, block_number in enumerate(block_numbers, start=1):
-        print_block_progress(i, total_blocks, block_number)
+    processed_blocks = 0
+    for chunk in contiguous_block_chunks(block_numbers):
+        for block_number in chunk:
+            processed_blocks += 1
+            print_block_progress(processed_blocks, total_blocks, block_number)
+            fetch_and_store_block(w3, conn, block_number)
 
-        fetch_and_store_block(w3, conn, block_number)
-        swaps_found = fetch_and_store_swaps_for_block(w3, conn, block_number)
+        swaps_found = fetch_and_store_swaps_for_block_range(w3, conn, chunk[0], chunk[-1])
         total_swaps_found += swaps_found
 
     print()  # move to next line after progress bar finishes
