@@ -218,6 +218,8 @@ def fetch_and_store_swaps_for_block(
     swaps_found = 0
 
     for tx_hash in tx_hashes:
+        transaction_swaps = []
+
         try:
             receipt = w3.eth.get_transaction_receipt(tx_hash)
         except Exception as e:
@@ -337,44 +339,46 @@ def fetch_and_store_swaps_for_block(
                         print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                     continue
 
-                # Normalise swap values where possible
-                normalised_swaps = normalise_transaction_swaps([swap])
-
-                # Retrieve updated swap
-                swap = normalised_swaps[0]
-
-                # Insert parsed swap
-                conn.insert_swap(
-                    tx_hash=swap['tx_hash'],
-                    swap_index=swap.get('swap_index', 0),
-                    pair_address=swap['pair_address'],
-                    sender=swap['sender'],
-                    to_address=swap['to_address'],
-                    token0=swap['token0'],
-                    token1=swap['token1'],
-                    token_in=swap['token_in']['address'],
-                    token_out=swap['token_out']['address'],
-                    amount_in=swap['amount_in'],
-                    amount_out=swap['amount_out'],
-                    fee_tier=swap['fee_tier'],
-                    protocol=swap.get('protocol', 'unknown'),
-                    direction=swap['direction'],
-                    price_token1_per_token0=swap.get('price_token1_per_token0', ''),
-                    price_token0_per_token1=swap.get('price_token0_per_token1', ''),
-                    block_number=block_number,
-                    base_value=swap.get('base_value'),
-                    base_value_type=swap.get('base_value_type'),
-                    base_value_token=swap.get('base_value_token'),
-                    base_value_role=swap.get('base_value_role'),
-                    normalised_usd_value=swap.get("normalised_usd_value"),
-                    normalisation_status=swap.get("normalisation_status"),
-                    )
-
-                swaps_found += 1
-
+                transaction_swaps.append(swap)
+            
             except Exception as e:
                 print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
                 continue
+
+
+        normalised_swaps = normalise_transaction_swaps(transaction_swaps)
+
+        # Insert swaps after normalisation
+        for swap in normalised_swaps:
+
+            # Insert parsed swap
+            conn.insert_swap(
+                tx_hash=swap['tx_hash'],
+                swap_index=swap.get('swap_index', 0),
+                pair_address=swap['pair_address'],
+                sender=swap['sender'],
+                to_address=swap['to_address'],
+                token0=swap['token0'],
+                token1=swap['token1'],
+                token_in=swap['token_in']['address'],
+                token_out=swap['token_out']['address'],
+                amount_in=swap['amount_in'],
+                amount_out=swap['amount_out'],
+                fee_tier=swap['fee_tier'],
+                protocol=swap.get('protocol', 'unknown'),
+                direction=swap['direction'],
+                price_token1_per_token0=swap.get('price_token1_per_token0', ''),
+                price_token0_per_token1=swap.get('price_token0_per_token1', ''),
+                block_number=block_number,
+                base_value=swap.get('base_value'),
+                base_value_type=swap.get('base_value_type'),
+                base_value_token=swap.get('base_value_token'),
+                base_value_role=swap.get('base_value_role'),
+                normalised_usd_value=swap.get("normalised_usd_value"),
+                normalisation_status=swap.get("normalisation_status"),
+                )
+
+            swaps_found += 1
 
     return swaps_found
 

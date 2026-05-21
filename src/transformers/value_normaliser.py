@@ -143,7 +143,7 @@ def calculate_transaction_usd_total(swaps):
         if swap["base_value_type"] == "stable":
             total += float(swap["base_value"])
 
-        elif "normalised_usd_value" in swap:
+        elif swap.get("normalised_usd_value") is not None:
             total += float(swap["normalised_usd_value"])
 
     return total

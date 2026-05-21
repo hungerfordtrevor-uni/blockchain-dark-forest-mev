@@ -14,7 +14,7 @@ conn.row_factory = sqlite3.Row
 cursor = conn.cursor()
 
 # Example transaction hash containing multiple swaps
-tx_hash = "7876e4e6062356ce5427fdca55d530764503c515b30a04021c7d1c12b361e24f"
+tx_hash = "038d42caa2489684673bd557b7dcfbb1d5d4ba28ae524fd56df825ca59c6a741"
 
 # Retrieve all swaps belonging to the transaction
 cursor.execute(
@@ -38,6 +38,8 @@ for swap in swaps:
     print(
         f"{swap['base_value_type']} | "
         f"base_value={swap['base_value']} | "
+        f"amount_in={swap['amount_in']} | "
+        f"amount_out={swap['amount_out']} | "
         f"token_in={swap['token_in']} | "
         f"token_out={swap['token_out']}"
     )
@@ -74,3 +76,4 @@ total = calculate_transaction_usd_total(normalised)
 # Display final aggregated transaction value
 print("TOTAL USD VALUE")
 print(total)
+conn.close()
