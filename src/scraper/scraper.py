@@ -1,7 +1,7 @@
 import time
 from typing import overload
 from ens.ens import HexBytes
-from eth_abi.abi import decode
+from eth_abi.abi import decode, encode
 from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
@@ -59,6 +59,8 @@ TOKEN1_CALLDATA = Web3.keccak(text="token1()")[:4]
 FEE_CALLDATA = Web3.keccak(text="fee()")[:4]
 SYMBOL_CALLDATA = Web3.keccak(text="symbol()")[:4]
 DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
+GET_PAIR_SELECTOR = Web3.keccak(text="getPair(address,address)")[:4]
+GET_POOL_SELECTOR = Web3.keccak(text="getPool(address,address,uint24)")[:4]
 
 
 def hex_value(value) -> str:
@@ -507,6 +509,93 @@ def prefetch_token_metadata(
     return token_cache
 
 
+def encode_factory_call(data, token0: str, token1: str, fee: int | None):
+    if data['Version'] == 'v2':
+        return GET_PAIR_SELECTOR + encode(
+            ["address", "address"],
+            [Web3.to_checksum_address(token0), Web3.to_checksum_address(token1)],
+        )
+
+    if fee is None:
+        return None
+
+    return GET_POOL_SELECTOR + encode(
+        ["address", "address", "uint24"],
+        [Web3.to_checksum_address(token0), Web3.to_checksum_address(token1), int(fee)],
+    )
+
+
+def prefetch_factory_verifications(
+    w3: Web3,
+    block_number: int,
+    chain_id: int,
+    pool_metadata,
+    enabled_dex_config,
+    stats,
+):
+    verification_cache = {}
+    multicall_address = MULTICALL3_BY_CHAIN.get(chain_id)
+    if multicall_address is None:
+        stats["factory_multicall_failures"] += 1
+        return verification_cache
+
+    calls = []
+    call_keys = []
+    for pool_cache_key, pool in pool_metadata.items():
+        data = enabled_dex_config.get(pool["protocol"])
+        if data is None:
+            continue
+
+        token0 = pool.get("token0")
+        token1 = pool.get("token1")
+        fee = pool.get("fee")
+        if token0 is None or token1 is None:
+            continue
+
+        call_data = encode_factory_call(data, token0, token1, fee)
+        if call_data is None:
+            continue
+
+        for factory_address in data['FactoriesByChain'].get(chain_id, []):
+            calls.append((w3.to_checksum_address(factory_address), True, call_data))
+            call_keys.append((pool_cache_key, pool["address"], factory_address))
+
+    if not calls:
+        return verification_cache
+
+    try:
+        stats["factory_multicall_calls"] += len(calls)
+        stats["factory_multicall_pools"] += len(pool_metadata)
+        multicall_started_at = time.perf_counter()
+        multicall = w3.eth.contract(
+            address=w3.to_checksum_address(multicall_address),
+            abi=MULTICALL3_ABI,
+        )
+        results = multicall.functions.aggregate3(calls).call(block_identifier=block_number)
+        stats["factory_multicall_seconds"] += time.perf_counter() - multicall_started_at
+    except Exception as e:
+        print(f"[!] Failed to prefetch factory verification with Multicall for block {block_number}: {e}")
+        stats["factory_multicall_failures"] += 1
+        return verification_cache
+
+    for (pool_cache_key, pool_address, factory_address), result in zip(call_keys, results):
+        success, return_data = result
+        if not success:
+            continue
+
+        factory_pool = decode_multicall_address(return_data)
+        if factory_pool is None:
+            continue
+
+        matches = (
+            Web3.to_checksum_address(factory_pool)
+            == Web3.to_checksum_address(pool_address)
+        )
+        verification_cache[(pool_cache_key, factory_address.lower())] = matches
+
+    return verification_cache
+
+
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
@@ -551,6 +640,12 @@ def fetch_and_store_swaps_for_block(
         "pool_multicall_calls": 0,
         "pool_multicall_pools": 0,
         "pool_multicall_failures": 0,
+        "factory_multicall_seconds": 0.0,
+        "factory_multicall_calls": 0,
+        "factory_multicall_pools": 0,
+        "factory_multicall_hits": 0,
+        "factory_multicall_misses": 0,
+        "factory_multicall_failures": 0,
         "token_multicall_calls": 0,
         "token_multicall_tokens": 0,
         "token_multicall_failures": 0,
@@ -562,6 +657,14 @@ def fetch_and_store_swaps_for_block(
         block_number,
         chain_id,
         swap_logs,
+        enabled_dex_config,
+        stats,
+    )
+    factory_verification_cache = prefetch_factory_verifications(
+        w3,
+        block_number,
+        chain_id,
+        pool_metadata,
         enabled_dex_config,
         stats,
     )
@@ -635,7 +738,22 @@ def fetch_and_store_swaps_for_block(
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
-                            if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
+                            verification_key = (pool_cache_key, ftry.lower())
+                            is_verified_pool = factory_verification_cache.get(verification_key)
+                            if is_verified_pool is None:
+                                stats["factory_multicall_misses"] += 1
+                                is_verified_pool = is_DEX_from_this_factory(
+                                    w3,
+                                    log['address'],
+                                    ftry,
+                                    data['FactoryAbi'],
+                                    token0,
+                                    token1,
+                                )
+                            else:
+                                stats["factory_multicall_hits"] += 1
+
+                            if is_verified_pool:
                                 # Update this pool into the pools list
                                 conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
                                 stats["new_pools"] += 1
@@ -661,7 +779,23 @@ def fetch_and_store_swaps_for_block(
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
-                            if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
+                            verification_key = (pool_cache_key, ftry.lower())
+                            is_verified_pool = factory_verification_cache.get(verification_key)
+                            if is_verified_pool is None:
+                                stats["factory_multicall_misses"] += 1
+                                is_verified_pool = is_DEX_from_this_factory(
+                                    w3,
+                                    log['address'],
+                                    ftry,
+                                    data['FactoryAbi'],
+                                    token0,
+                                    token1,
+                                    fee,
+                                )
+                            else:
+                                stats["factory_multicall_hits"] += 1
+
+                            if is_verified_pool:
                                 # Update this pool into the pools list
                                 conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
                                 stats["new_pools"] += 1
@@ -766,6 +900,11 @@ def fetch_and_store_swaps_for_block(
         f"{stats['pool_multicall_pools']} multicall pools, "
         f"{stats['pool_multicall_calls']} multicall reads, "
         f"{stats['pool_multicall_failures']} multicall failures, "
+        f"{stats['factory_multicall_pools']} factory multicall pools, "
+        f"{stats['factory_multicall_calls']} factory multicall reads, "
+        f"{stats['factory_multicall_hits']} factory multicall hits, "
+        f"{stats['factory_multicall_misses']} factory fallback checks, "
+        f"{stats['factory_multicall_failures']} factory multicall failures, "
         f"{stats['token_multicall_tokens']} multicall tokens, "
         f"{stats['token_multicall_calls']} token multicall reads, "
         f"{stats['token_multicall_failures']} token multicall failures, "
@@ -775,6 +914,7 @@ def fetch_and_store_swaps_for_block(
         f"(logs {stats['log_query_seconds']:.2f}s, "
         f"pool db {stats['pool_db_seconds']:.2f}s, "
         f"pool multicall {stats['pool_multicall_seconds']:.2f}s, "
+        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, "
         f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
         f"token multicall {stats['token_multicall_seconds']:.2f}s, "
         f"tokens {stats['token_metadata_seconds']:.2f}s, "
