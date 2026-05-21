@@ -176,7 +176,10 @@ def print_block_progress(current, total, block_number, width=40):
     )
 
 def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
+    started_at = time.perf_counter()
+    block_fetch_started_at = time.perf_counter()
     block = w3.eth.get_block(block_number, full_transactions=True)
+    block_fetch_seconds = time.perf_counter() - block_fetch_started_at
 
     ## Safe extraction and ensure data was retrieved before actioning it
     number = block.get("number")
@@ -188,6 +191,7 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
         conn.insert_block(number, timestamp, block_hash.hex())
 
     ## Process transactions
+    transaction_rows = []
     if transactions is not None and number is not None:
         for tx in transactions:
             # Mostly for LSP errors, but also type safety
@@ -201,7 +205,28 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
             tx_hash = tx.get('hash')
             tx_from, tx_to = tx.get('from'), tx.get('to')
             if tx_hash is not None and tx_from is not None and tx_to is not None:
-                conn.insert_transaction(tx_hash.hex(), number, tx_from, tx_to, tx.get('gas', 0), gas_price, tx.get('transactionIndex', 0))
+                transaction_rows.append((
+                    tx_hash.hex(),
+                    number,
+                    tx_from,
+                    tx_to,
+                    tx.get('gas', 0),
+                    gas_price,
+                    tx.get('transactionIndex', 0),
+                ))
+
+    insert_started_at = time.perf_counter()
+    conn.insert_transactions(transaction_rows)
+    insert_seconds = time.perf_counter() - insert_started_at
+    elapsed_seconds = time.perf_counter() - started_at
+
+    print(
+        f"[*] Block {block_number} stored: "
+        f"{len(transaction_rows)} transactions, "
+        f"{elapsed_seconds:.2f}s "
+        f"(block fetch {block_fetch_seconds:.2f}s, "
+        f"transaction insert {insert_seconds:.2f}s)."
+    )
 
 @overload
 def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str) -> bool: ...
@@ -623,6 +648,7 @@ def fetch_and_store_swaps_for_block(
 
     started_at = time.perf_counter()
     swap_logs, stats = fetch_swap_logs_for_block(w3, block_number, enabled_dex_config)
+    print(f"[*] Block {block_number} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({

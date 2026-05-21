@@ -161,6 +161,17 @@ class MEVDatabase:
         ''', (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index))
         self.conn.commit()
 
+    def insert_transactions(self, transactions):
+        if not transactions:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+            INSERT OR IGNORE INTO transactions (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', transactions)
+        self.conn.commit()
+
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
                     price_token1_per_token0: str = "", price_token0_per_token1: str = "", base_value: str | None = None, base_value_type: str | None = None,
