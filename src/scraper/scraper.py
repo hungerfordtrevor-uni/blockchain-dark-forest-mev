@@ -62,12 +62,17 @@ DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
 GET_PAIR_SELECTOR = Web3.keccak(text="getPair(address,address)")[:4]
 GET_POOL_SELECTOR = Web3.keccak(text="getPool(address,address,uint24)")[:4]
 SWAP_BLOCK_CHUNK_SIZE = 100
+STATUS_LINE_WIDTH = 140
 
 
 def hex_value(value) -> str:
     if hasattr(value, "hex"):
         return value.hex()
     return str(value)
+
+
+def print_status(message: str):
+    print(f"\r{message:<{STATUS_LINE_WIDTH}}", end="", flush=True)
 
 
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
@@ -170,10 +175,8 @@ def print_block_progress(current, total, block_number, width=40):
     filled = int(width * percent)
     bar = "#" * filled + "-" * (width - filled)
 
-    print(
-        f"\r[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}",
-        end="",
-        flush=True,
+    print_status(
+        f"[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}"
     )
 
 def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int, show_progress: bool = True):
@@ -222,12 +225,10 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int, show_p
     elapsed_seconds = time.perf_counter() - started_at
 
     if show_progress:
-        print(
-            f"\r[*] Storing blocks | current {block_number} | "
+        print_status(
+            f"[*] Storing blocks | current {block_number} | "
             f"{len(transaction_rows)} txs | {elapsed_seconds:.2f}s "
-            f"(fetch {block_fetch_seconds:.2f}s, insert {insert_seconds:.2f}s)",
-            end="",
-            flush=True,
+            f"(fetch {block_fetch_seconds:.2f}s, insert {insert_seconds:.2f}s)"
         )
 
 @overload
@@ -688,8 +689,9 @@ def fetch_and_store_swaps_for_block_range(
     reference_block = end_block
 
     started_at = time.perf_counter()
+    print_status(f"[*] Block(s) {range_label} fetching swap logs...")
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
-    print(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
+    print_status(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
     swap_rows = []
     token_cache: dict[str, TokenReturn | None] = {}
@@ -896,12 +898,10 @@ def fetch_and_store_swaps_for_block_range(
 
             # Action based on protocol
             protocol_config = DEX_CONFIG[pool['protocol']]
-            print(
-                f"\r[+] Parsing swaps: {swaps_found + 1}/{len(swap_logs)} "
+            print_status(
+                f"[+] Parsing swaps: {swaps_found + 1}/{len(swap_logs)} "
                 f"| {protocol_config['Protocol']} ({protocol_config['Version']}) "
-                f"| tx {tx_hash[:12]}...",
-                end="",
-                flush=True,
+                f"| tx {tx_hash[:12]}..."
             )
             parse_started_at = time.perf_counter()
             parser_args = (
