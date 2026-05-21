@@ -194,6 +194,22 @@ class MEVDatabase:
         ))
         self.conn.commit()
 
+    def insert_swaps(self, swaps):
+        if not swaps:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+            INSERT INTO swaps (
+                tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
+                amount_in, amount_out, fee_tier, protocol, direction,
+                price_token1_per_token0, price_token0_per_token1,
+                block_number, base_value, base_value_type, base_value_token, base_value_role
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', swaps)
+        self.conn.commit()
+
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
         cursor = self.conn.cursor()
         cursor.execute('''

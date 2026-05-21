@@ -690,6 +690,7 @@ def fetch_and_store_swaps_for_block_range(
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
     print(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
+    swap_rows = []
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
         "pool_db_seconds": 0.0,
@@ -895,8 +896,11 @@ def fetch_and_store_swaps_for_block_range(
             # Action based on protocol
             protocol_config = DEX_CONFIG[pool['protocol']]
             print(
-                f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
-                f"swap log in tx {tx_hash}"
+                f"\r[+] Parsing swaps: {swaps_found + 1}/{len(swap_logs)} "
+                f"| {protocol_config['Protocol']} ({protocol_config['Version']}) "
+                f"| tx {tx_hash[:12]}...",
+                end="",
+                flush=True,
             )
             parse_started_at = time.perf_counter()
             parser_args = (
@@ -921,32 +925,29 @@ def fetch_and_store_swaps_for_block_range(
                     print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                 continue
 
-            # Insert parsed swap
-            insert_started_at = time.perf_counter()
-            conn.insert_swap(
-                tx_hash=swap['tx_hash'],
-                swap_index=swap.get('swap_index', 0),
-                pair_address=swap['pair_address'],
-                sender=swap['sender'],
-                to_address=swap['to_address'],
-                token0=swap['token0'],
-                token1=swap['token1'],
-                token_in=swap['token_in']['address'],
-                token_out=swap['token_out']['address'],
-                amount_in=swap['amount_in'],
-                amount_out=swap['amount_out'],
-                fee_tier=swap['fee_tier'],
-                protocol=swap.get('protocol', 'unknown'),
-                direction=swap['direction'],
-                price_token1_per_token0=swap.get('price_token1_per_token0', ''),
-                price_token0_per_token1=swap.get('price_token0_per_token1', ''),
-                block_number=swap_block_number,
-                base_value=swap.get('base_value'),
-                base_value_type=swap.get('base_value_type'),
-                base_value_token=swap.get('base_value_token'),
-                base_value_role=swap.get('base_value_role')
-            )
-            stats["insert_seconds"] += time.perf_counter() - insert_started_at
+            swap_rows.append((
+                swap['tx_hash'],
+                swap.get('swap_index', 0),
+                swap['pair_address'],
+                swap['sender'],
+                swap['to_address'],
+                swap['token0'],
+                swap['token1'],
+                swap['token_in']['address'],
+                swap['token_out']['address'],
+                swap['amount_in'],
+                swap['amount_out'],
+                swap['fee_tier'],
+                swap.get('protocol', 'unknown'),
+                swap['direction'],
+                swap.get('price_token1_per_token0', ''),
+                swap.get('price_token0_per_token1', ''),
+                swap_block_number,
+                swap.get('base_value'),
+                swap.get('base_value_type'),
+                swap['base_value_token']['symbol'] if swap.get('base_value_token') is not None else None,
+                swap.get('base_value_role'),
+            ))
 
             swaps_found += 1
 
@@ -954,7 +955,13 @@ def fetch_and_store_swaps_for_block_range(
             print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
             continue
 
+    insert_started_at = time.perf_counter()
+    conn.insert_swaps(swap_rows)
+    stats["insert_seconds"] += time.perf_counter() - insert_started_at
+
     elapsed_seconds = time.perf_counter() - started_at
+    if swap_logs:
+        print()
     print(
         f"[*] Block(s) {range_label} swap logs: "
         f"{stats['log_rpc_queries']} log RPC queries, "
