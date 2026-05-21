@@ -1,6 +1,7 @@
 import time
 from typing import overload
 from ens.ens import HexBytes
+from eth_abi.abi import decode
 from web3 import Web3
 from src.database import MEVDatabase
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
@@ -16,6 +17,46 @@ from src.tokens import (
 # Keeps track of warnings we have already printed, so we do not print the same
 # missing-chain message for every block.
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
+
+MULTICALL3_BY_CHAIN = {
+    1: "0xcA11bde05977b3631167028862bE2a173976CA11",
+    11155111: "0xcA11bde05977b3631167028862bE2a173976CA11",
+}
+
+MULTICALL3_ABI = [
+    {
+        "inputs": [
+            {
+                "components": [
+                    {"internalType": "address", "name": "target", "type": "address"},
+                    {"internalType": "bool", "name": "allowFailure", "type": "bool"},
+                    {"internalType": "bytes", "name": "callData", "type": "bytes"},
+                ],
+                "internalType": "struct Multicall3.Call3[]",
+                "name": "calls",
+                "type": "tuple[]",
+            }
+        ],
+        "name": "aggregate3",
+        "outputs": [
+            {
+                "components": [
+                    {"internalType": "bool", "name": "success", "type": "bool"},
+                    {"internalType": "bytes", "name": "returnData", "type": "bytes"},
+                ],
+                "internalType": "struct Multicall3.Result[]",
+                "name": "returnData",
+                "type": "tuple[]",
+            }
+        ],
+        "stateMutability": "payable",
+        "type": "function",
+    }
+]
+
+TOKEN0_CALLDATA = Web3.keccak(text="token0()")[:4]
+TOKEN1_CALLDATA = Web3.keccak(text="token1()")[:4]
+FEE_CALLDATA = Web3.keccak(text="fee()")[:4]
 
 
 def hex_value(value) -> str:
@@ -226,6 +267,123 @@ def fetch_swap_logs_for_block(
     return logs, stats
 
 
+def protocol_for_log(log, enabled_dex_config):
+    if not log.get('topics'):
+        return None, None
+
+    topic = log['topics'][0].hex()
+    for protocol, data in enabled_dex_config.items():
+        if topic == data['Keccak']:
+            return protocol, data
+
+    return None, None
+
+
+def decode_multicall_address(return_data) -> str | None:
+    try:
+        return Web3.to_checksum_address(decode(["address"], return_data)[0])
+    except Exception:
+        return None
+
+
+def decode_multicall_uint24(return_data) -> int | None:
+    try:
+        return int(decode(["uint24"], return_data)[0])
+    except Exception:
+        return None
+
+
+def prefetch_pool_metadata(
+    w3: Web3,
+    conn: MEVDatabase,
+    block_number: int,
+    chain_id: int,
+    swap_logs,
+    enabled_dex_config,
+    stats,
+):
+    pool_cache = {}
+    pool_metadata = {}
+    unknown_pool_protocols = {}
+
+    for log in swap_logs:
+        protocol, data = protocol_for_log(log, enabled_dex_config)
+        if data is None:
+            continue
+        if not data['FactoriesByChain'].get(chain_id, []):
+            continue
+
+        pool_address = log['address']
+        pool_cache_key = pool_address.lower()
+        if pool_cache_key in pool_cache:
+            stats["pool_cache_hits"] += 1
+            continue
+
+        pool_db_started_at = time.perf_counter()
+        pool = conn.get_pool(pool_address)
+        stats["pool_db_seconds"] += time.perf_counter() - pool_db_started_at
+        pool_cache[pool_cache_key] = pool
+
+        if not pool['exists']:
+            unknown_pool_protocols[pool_cache_key] = (pool_address, protocol, data)
+
+    if not unknown_pool_protocols:
+        return pool_cache, pool_metadata
+
+    multicall_address = MULTICALL3_BY_CHAIN.get(chain_id)
+    if multicall_address is None:
+        stats["pool_multicall_failures"] += 1
+        return pool_cache, pool_metadata
+
+    calls = []
+    call_keys = []
+    for pool_cache_key, (pool_address, protocol, data) in unknown_pool_protocols.items():
+        target = w3.to_checksum_address(pool_address)
+        calls.append((target, True, TOKEN0_CALLDATA))
+        call_keys.append((pool_cache_key, "token0"))
+        calls.append((target, True, TOKEN1_CALLDATA))
+        call_keys.append((pool_cache_key, "token1"))
+        if data['Version'] == 'v3':
+            calls.append((target, True, FEE_CALLDATA))
+            call_keys.append((pool_cache_key, "fee"))
+
+        pool_metadata[pool_cache_key] = {
+            "address": pool_address,
+            "protocol": protocol,
+            "version": data['Version'],
+            "token0": None,
+            "token1": None,
+            "fee": None,
+        }
+
+    try:
+        stats["pool_multicall_calls"] += len(calls)
+        stats["pool_multicall_pools"] += len(unknown_pool_protocols)
+        multicall_started_at = time.perf_counter()
+        multicall = w3.eth.contract(
+            address=w3.to_checksum_address(multicall_address),
+            abi=MULTICALL3_ABI,
+        )
+        results = multicall.functions.aggregate3(calls).call(block_identifier=block_number)
+        stats["pool_multicall_seconds"] += time.perf_counter() - multicall_started_at
+    except Exception as e:
+        print(f"[!] Failed to prefetch pool metadata with Multicall for block {block_number}: {e}")
+        stats["pool_multicall_failures"] += 1
+        return pool_cache, {}
+
+    for (pool_cache_key, field), result in zip(call_keys, results):
+        success, return_data = result
+        if not success:
+            continue
+
+        if field in ("token0", "token1"):
+            pool_metadata[pool_cache_key][field] = decode_multicall_address(return_data)
+        elif field == "fee":
+            pool_metadata[pool_cache_key][field] = decode_multicall_uint24(return_data)
+
+    return pool_cache, pool_metadata
+
+
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
@@ -254,11 +412,11 @@ def fetch_and_store_swaps_for_block(
     started_at = time.perf_counter()
     swap_logs, stats = fetch_swap_logs_for_block(w3, block_number, enabled_dex_config)
     swaps_found = 0
-    pool_cache = {}
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
         "pool_db_seconds": 0.0,
         "pool_discovery_seconds": 0.0,
+        "pool_multicall_seconds": 0.0,
         "token_metadata_seconds": 0.0,
         "parse_seconds": 0.0,
         "insert_seconds": 0.0,
@@ -266,8 +424,20 @@ def fetch_and_store_swaps_for_block(
         "token_cache_misses": 0,
         "token_cache_hits": 0,
         "pool_cache_hits": 0,
+        "pool_multicall_calls": 0,
+        "pool_multicall_pools": 0,
+        "pool_multicall_failures": 0,
         "parse_failures": 0,
     })
+    pool_cache, pool_metadata = prefetch_pool_metadata(
+        w3,
+        conn,
+        block_number,
+        chain_id,
+        swap_logs,
+        enabled_dex_config,
+        stats,
+    )
 
     def get_cached_token(token_address: str) -> TokenReturn | None:
         cache_key = token_address.lower()
@@ -322,7 +492,11 @@ def fetch_and_store_swaps_for_block(
                     # Process for v2 structure
                     if data['Version'] == 'v2':
                         # Load token0 and token1 based on this item
-                        token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
+                        prefetched_pool = pool_metadata.get(pool_cache_key, {})
+                        token0 = prefetched_pool.get("token0")
+                        token1 = prefetched_pool.get("token1")
+                        if token0 is None or token1 is None:
+                            token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
@@ -343,7 +517,12 @@ def fetch_and_store_swaps_for_block(
                     # Process for v3 structure
                     elif data['Version'] == 'v3':
                         # Load token0 and token1 based on this item
-                        token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
+                        prefetched_pool = pool_metadata.get(pool_cache_key, {})
+                        token0 = prefetched_pool.get("token0")
+                        token1 = prefetched_pool.get("token1")
+                        fee = prefetched_pool.get("fee")
+                        if token0 is None or token1 is None or fee is None:
+                            token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
@@ -449,11 +628,15 @@ def fetch_and_store_swaps_for_block(
         f"{stats['token_cache_misses']} token metadata misses, "
         f"{stats['token_cache_hits']} token cache hits, "
         f"{stats['pool_cache_hits']} pool cache hits, "
+        f"{stats['pool_multicall_pools']} multicall pools, "
+        f"{stats['pool_multicall_calls']} multicall reads, "
+        f"{stats['pool_multicall_failures']} multicall failures, "
         f"{stats['parse_failures']} parse failures, "
         f"{stats['log_query_failures']} log query failures, "
         f"{elapsed_seconds:.2f}s "
         f"(logs {stats['log_query_seconds']:.2f}s, "
         f"pool db {stats['pool_db_seconds']:.2f}s, "
+        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, "
         f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
         f"tokens {stats['token_metadata_seconds']:.2f}s, "
         f"parse {stats['parse_seconds']:.2f}s, "
