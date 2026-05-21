@@ -57,6 +57,8 @@ MULTICALL3_ABI = [
 TOKEN0_CALLDATA = Web3.keccak(text="token0()")[:4]
 TOKEN1_CALLDATA = Web3.keccak(text="token1()")[:4]
 FEE_CALLDATA = Web3.keccak(text="fee()")[:4]
+SYMBOL_CALLDATA = Web3.keccak(text="symbol()")[:4]
+DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
 
 
 def hex_value(value) -> str:
@@ -293,6 +295,30 @@ def decode_multicall_uint24(return_data) -> int | None:
         return None
 
 
+def decode_multicall_symbol(return_data) -> str | None:
+    for output_type in ("string", "bytes32"):
+        try:
+            value = decode([output_type], return_data)[0]
+        except Exception:
+            continue
+
+        if isinstance(value, bytes):
+            value = value.rstrip(b"\x00").decode("utf-8", errors="ignore")
+        if isinstance(value, str):
+            symbol = value.strip()
+            if symbol:
+                return symbol
+
+    return None
+
+
+def decode_multicall_decimals(return_data) -> int | None:
+    try:
+        return int(decode(["uint8"], return_data)[0])
+    except Exception:
+        return None
+
+
 def prefetch_pool_metadata(
     w3: Web3,
     conn: MEVDatabase,
@@ -384,6 +410,103 @@ def prefetch_pool_metadata(
     return pool_cache, pool_metadata
 
 
+def prefetch_token_metadata(
+    w3: Web3,
+    conn: MEVDatabase,
+    block_number: int,
+    chain_id: int,
+    pool_metadata,
+    stats,
+) -> dict[str, TokenReturn | None]:
+    token_cache: dict[str, TokenReturn | None] = {}
+    token_addresses = set()
+
+    for pool in pool_metadata.values():
+        token0 = pool.get("token0")
+        token1 = pool.get("token1")
+        if token0:
+            token_addresses.add(token0)
+        if token1:
+            token_addresses.add(token1)
+
+    missing_tokens = []
+    for token_address in sorted(token_addresses):
+        token_data = conn.get_token_data(token_address)
+        cache_key = token_address.lower()
+        if token_data is not None:
+            token_cache[cache_key] = token_data
+        else:
+            missing_tokens.append(token_address)
+
+    if not missing_tokens:
+        return token_cache
+
+    multicall_address = MULTICALL3_BY_CHAIN.get(chain_id)
+    if multicall_address is None:
+        stats["token_multicall_failures"] += 1
+        return token_cache
+
+    calls = []
+    call_keys = []
+    for token_address in missing_tokens:
+        target = w3.to_checksum_address(token_address)
+        calls.append((target, True, SYMBOL_CALLDATA))
+        call_keys.append((token_address, "symbol"))
+        calls.append((target, True, DECIMALS_CALLDATA))
+        call_keys.append((token_address, "decimals"))
+
+    try:
+        stats["token_multicall_tokens"] += len(missing_tokens)
+        stats["token_multicall_calls"] += len(calls)
+        multicall_started_at = time.perf_counter()
+        multicall = w3.eth.contract(
+            address=w3.to_checksum_address(multicall_address),
+            abi=MULTICALL3_ABI,
+        )
+        results = multicall.functions.aggregate3(calls).call(block_identifier=block_number)
+        stats["token_multicall_seconds"] += time.perf_counter() - multicall_started_at
+    except Exception as e:
+        print(f"[!] Failed to prefetch token metadata with Multicall for block {block_number}: {e}")
+        stats["token_multicall_failures"] += 1
+        return token_cache
+
+    prefetched = {
+        token_address.lower(): {
+            "address": token_address,
+            "symbol": None,
+            "decimals": None,
+        }
+        for token_address in missing_tokens
+    }
+
+    for (token_address, field), result in zip(call_keys, results):
+        success, return_data = result
+        if not success:
+            continue
+
+        cache_key = token_address.lower()
+        if field == "symbol":
+            prefetched[cache_key]["symbol"] = decode_multicall_symbol(return_data)
+        elif field == "decimals":
+            prefetched[cache_key]["decimals"] = decode_multicall_decimals(return_data)
+
+    for cache_key, token_data in prefetched.items():
+        symbol = token_data["symbol"]
+        decimals = token_data["decimals"]
+        if symbol is None or decimals is None:
+            continue
+
+        token_return: TokenReturn = {
+            "address": token_data["address"],
+            "symbol": symbol,
+            "decimals": decimals,
+        }
+        conn.insert_token(token_return["address"], symbol, decimals, 1)
+        token_cache[cache_key] = token_return
+
+    return token_cache
+
+
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
@@ -418,6 +541,7 @@ def fetch_and_store_swaps_for_block(
         "pool_discovery_seconds": 0.0,
         "pool_multicall_seconds": 0.0,
         "token_metadata_seconds": 0.0,
+        "token_multicall_seconds": 0.0,
         "parse_seconds": 0.0,
         "insert_seconds": 0.0,
         "new_pools": 0,
@@ -427,6 +551,9 @@ def fetch_and_store_swaps_for_block(
         "pool_multicall_calls": 0,
         "pool_multicall_pools": 0,
         "pool_multicall_failures": 0,
+        "token_multicall_calls": 0,
+        "token_multicall_tokens": 0,
+        "token_multicall_failures": 0,
         "parse_failures": 0,
     })
     pool_cache, pool_metadata = prefetch_pool_metadata(
@@ -438,6 +565,14 @@ def fetch_and_store_swaps_for_block(
         enabled_dex_config,
         stats,
     )
+    token_cache.update(prefetch_token_metadata(
+        w3,
+        conn,
+        block_number,
+        chain_id,
+        pool_metadata,
+        stats,
+    ))
 
     def get_cached_token(token_address: str) -> TokenReturn | None:
         cache_key = token_address.lower()
@@ -631,6 +766,9 @@ def fetch_and_store_swaps_for_block(
         f"{stats['pool_multicall_pools']} multicall pools, "
         f"{stats['pool_multicall_calls']} multicall reads, "
         f"{stats['pool_multicall_failures']} multicall failures, "
+        f"{stats['token_multicall_tokens']} multicall tokens, "
+        f"{stats['token_multicall_calls']} token multicall reads, "
+        f"{stats['token_multicall_failures']} token multicall failures, "
         f"{stats['parse_failures']} parse failures, "
         f"{stats['log_query_failures']} log query failures, "
         f"{elapsed_seconds:.2f}s "
@@ -638,6 +776,7 @@ def fetch_and_store_swaps_for_block(
         f"pool db {stats['pool_db_seconds']:.2f}s, "
         f"pool multicall {stats['pool_multicall_seconds']:.2f}s, "
         f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
+        f"token multicall {stats['token_multicall_seconds']:.2f}s, "
         f"tokens {stats['token_metadata_seconds']:.2f}s, "
         f"parse {stats['parse_seconds']:.2f}s, "
         f"insert {stats['insert_seconds']:.2f}s)."
