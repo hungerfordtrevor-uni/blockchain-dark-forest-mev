@@ -171,12 +171,12 @@ def print_block_progress(current, total, block_number, width=40):
     bar = "#" * filled + "-" * (width - filled)
 
     print(
-        f"\n\r[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}\n",
+        f"\r[+] Blocks |{bar}| {current}/{total} ({percent * 100:5.1f}%) | Current block: {block_number}",
         end="",
-        flush=True
+        flush=True,
     )
 
-def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
+def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int, show_progress: bool = True):
     started_at = time.perf_counter()
     block_fetch_started_at = time.perf_counter()
     block = w3.eth.get_block(block_number, full_transactions=True)
@@ -221,13 +221,14 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int):
     insert_seconds = time.perf_counter() - insert_started_at
     elapsed_seconds = time.perf_counter() - started_at
 
-    print(
-        f"[*] Block {block_number} stored: "
-        f"{len(transaction_rows)} transactions, "
-        f"{elapsed_seconds:.2f}s "
-        f"(block fetch {block_fetch_seconds:.2f}s, "
-        f"transaction insert {insert_seconds:.2f}s)."
-    )
+    if show_progress:
+        print(
+            f"\r[*] Storing blocks | current {block_number} | "
+            f"{len(transaction_rows)} txs | {elapsed_seconds:.2f}s "
+            f"(fetch {block_fetch_seconds:.2f}s, insert {insert_seconds:.2f}s)",
+            end="",
+            flush=True,
+        )
 
 @overload
 def is_DEX_from_this_factory(w3: Web3, pair_address: str, factory_address: str, factory_abi: list[FactoryAbiEntry], tokenA: str, tokenB: str) -> bool: ...
@@ -1065,6 +1066,7 @@ def process_blocks(w3, conn, block_numbers: list[int]):
             print_block_progress(processed_blocks, total_blocks, block_number)
             fetch_and_store_block(w3, conn, block_number)
 
+        print()
         swaps_found = fetch_and_store_swaps_for_block_range(w3, conn, chunk[0], chunk[-1])
         total_swaps_found += swaps_found
 
