@@ -75,6 +75,10 @@ def print_status(message: str):
     print(f"\r{message:<{STATUS_LINE_WIDTH}}", end="", flush=True)
 
 
+def print_status_message(message: str):
+    print(f"\r{'':<{STATUS_LINE_WIDTH}}\r{message}", flush=True)
+
+
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
     warning_key = (protocol, chain_id)
     if warning_key in _unsupported_chain_warnings:
@@ -719,6 +723,7 @@ def fetch_and_store_swaps_for_block_range(
         "token_multicall_calls": 0,
         "token_multicall_tokens": 0,
         "token_multicall_failures": 0,
+        "pool_metadata_failures": 0,
         "parse_failures": 0,
     })
     pool_cache, pool_metadata = prefetch_pool_metadata(
@@ -763,7 +768,7 @@ def fetch_and_store_swaps_for_block_range(
         token_cache[cache_key] = token_data
         return token_data
 
-    for log in swap_logs:
+    for candidate_index, log in enumerate(swap_logs, start=1):
         if not log['topics']:
             continue
 
@@ -805,7 +810,15 @@ def fetch_and_store_swaps_for_block_range(
                         token0 = prefetched_pool.get("token0")
                         token1 = prefetched_pool.get("token1")
                         if token0 is None or token1 is None:
-                            token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
+                            try:
+                                token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
+                            except Exception as e:
+                                stats["pool_metadata_failures"] += 1
+                                print_status_message(
+                                    f"[!] Skipping candidate pool {log['address']} in tx {tx_hash}: "
+                                    f"could not read token0/token1 ({e})"
+                                )
+                                continue
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
@@ -846,7 +859,15 @@ def fetch_and_store_swaps_for_block_range(
                         token1 = prefetched_pool.get("token1")
                         fee = prefetched_pool.get("fee")
                         if token0 is None or token1 is None or fee is None:
-                            token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
+                            try:
+                                token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
+                            except Exception as e:
+                                stats["pool_metadata_failures"] += 1
+                                print_status_message(
+                                    f"[!] Skipping candidate pool {log['address']} in tx {tx_hash}: "
+                                    f"could not read token0/token1/fee ({e})"
+                                )
+                                continue
 
                         # Check if the DEX was created by one of the factory
                         for ftry in factories:
@@ -893,13 +914,13 @@ def fetch_and_store_swaps_for_block_range(
 
             # Late check to ensure tokens were correctly collected
             if token0_cache is None or token1_cache is None:
-                print(f"[x] Error parsing log. Could not gather data for tokens in transaction: {tx_hash}")
+                print_status_message(f"[x] Error parsing log. Could not gather data for tokens in transaction: {tx_hash}")
                 continue
 
             # Action based on protocol
             protocol_config = DEX_CONFIG[pool['protocol']]
             print_status(
-                f"[+] Parsing swaps: {swaps_found + 1}/{len(swap_logs)} "
+                f"[+] Parsing swaps: {candidate_index}/{len(swap_logs)} "
                 f"| {protocol_config['Protocol']} ({protocol_config['Version']}) "
                 f"| tx {tx_hash[:12]}..."
             )
@@ -923,7 +944,7 @@ def fetch_and_store_swaps_for_block_range(
                 stats["parse_failures"] += 1
                 # Could not parse
                 if pool['protocol'] == 'uniswap_v2':
-                    print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
+                    print_status_message(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                 continue
 
             swap_rows.append((
@@ -953,7 +974,7 @@ def fetch_and_store_swaps_for_block_range(
             swaps_found += 1
 
         except Exception as e:
-            print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
+            print_status_message(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
             continue
 
     insert_started_at = time.perf_counter()
@@ -983,6 +1004,7 @@ def fetch_and_store_swaps_for_block_range(
         f"{stats['token_multicall_tokens']} multicall tokens, "
         f"{stats['token_multicall_calls']} token multicall reads, "
         f"{stats['token_multicall_failures']} token multicall failures, "
+        f"{stats['pool_metadata_failures']} pool metadata failures, "
         f"{stats['parse_failures']} parse failures, "
         f"{stats['log_query_failures']} log query failures, "
         f"{elapsed_seconds:.2f}s "
