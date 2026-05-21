@@ -30,7 +30,16 @@ def sqrt_price_x96_to_price(
 def format_decimal(value: Decimal) -> str:
     return format(value, "f")
 
-def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn, chain_config: ChainConfig) -> SwapRecord | None:
+def uniswap_v3(
+    log: LogReceipt,
+    tx_hash: str,
+    w3: Web3,
+    abi: list[AbiEntry],
+    token0: TokenReturn,
+    token1: TokenReturn,
+    chain_config: ChainConfig,
+    fee_tier: str | None = None,
+) -> SwapRecord | None:
     try:
         decoded = decode(
             ['int256', 'int256', 'uint160', 'uint128', 'int24'],
@@ -44,12 +53,13 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
         if amount0 == 0 or amount1 == 0:
             return None
 
-        try:
-            pool_contract = w3.eth.contract(address=w3.to_checksum_address(log['address']), abi=abi)
-            fee = pool_contract.functions.fee().call()
-        except Exception as e:
-            print(f'[x] Error parsing uniswap_v3: {e}')
-            return None
+        if fee_tier is None:
+            try:
+                pool_contract = w3.eth.contract(address=w3.to_checksum_address(log['address']), abi=abi)
+                fee_tier = str(pool_contract.functions.fee().call())
+            except Exception as e:
+                print(f'[x] Error parsing uniswap_v3: {e}')
+                return None
         
         if amount0 > 0 and amount1 < 0:
             amount_in  = Decimal(amount0)  / Decimal(10**token0['decimals'])
@@ -90,7 +100,7 @@ def uniswap_v3(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], tok
             'amount_in': str(amount_in),
             'amount_out': str(amount_out),
             'direction': direction,
-            'fee_tier': str(fee),
+            'fee_tier': fee_tier,
             'pair_address': log['address'],
             'protocol': 'uniswap_v3',
             'sender': sender,

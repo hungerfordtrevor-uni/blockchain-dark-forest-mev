@@ -1,3 +1,4 @@
+import time
 from typing import overload
 from ens.ens import HexBytes
 from web3 import Web3
@@ -15,6 +16,12 @@ from src.tokens import (
 # Keeps track of warnings we have already printed, so we do not print the same
 # missing-chain message for every block.
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
+
+
+def hex_value(value) -> str:
+    if hasattr(value, "hex"):
+        return value.hex()
+    return str(value)
 
 
 def warn_if_chain_has_no_factories(protocol: str, chain_id: int):
@@ -183,6 +190,42 @@ def is_DEX_from_this_factory(
     return False
 
 
+def fetch_swap_logs_for_block(
+    w3: Web3,
+    block_number: int,
+    enabled_dex_config,
+):
+    logs = []
+    stats = {
+        "log_rpc_queries": 0,
+        "candidate_logs": 0,
+        "log_query_failures": 0,
+        "log_query_seconds": 0.0,
+    }
+
+    swap_topics = sorted({data["Keccak"] for data in enabled_dex_config.values()})
+    for topic in swap_topics:
+        try:
+            stats["log_rpc_queries"] += 1
+            query_started_at = time.perf_counter()
+            topic_logs = w3.eth.get_logs({
+                "fromBlock": block_number,
+                "toBlock": block_number,
+                "topics": [topic],
+            })
+            stats["log_query_seconds"] += time.perf_counter() - query_started_at
+        except Exception as e:
+            print(f"[!] Failed to fetch swap logs for block {block_number}, topic {topic}: {e}")
+            stats["log_query_failures"] += 1
+            continue
+
+        logs.extend(topic_logs)
+        stats["candidate_logs"] += len(topic_logs)
+
+    logs.sort(key=lambda log: log.get("logIndex", 0))
+    return logs, stats
+
+
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
@@ -191,9 +234,7 @@ def fetch_and_store_swaps_for_block(
 ):
     """
     For a given block:
-    - Get all stored transactions from the database
-    - Fetch each transaction's receipt from the blockchain
-    - Inspect logs to find Uniswap V2 swap events
+    - Fetch swap event logs directly from the blockchain
     - Decode swap values and store them in the database
     """
 
@@ -209,163 +250,215 @@ def fetch_and_store_swaps_for_block(
     # This is the network we are connected to, for example:
     # 1 = Ethereum mainnet, 11155111 = Sepolia.
     chain_id = w3.eth.chain_id
-    tx_hashes = conn.get_transactions_for_block(block_number)
 
-    if not tx_hashes:
-        return 0
-
+    started_at = time.perf_counter()
+    swap_logs, stats = fetch_swap_logs_for_block(w3, block_number, enabled_dex_config)
     swaps_found = 0
+    pool_cache = {}
+    token_cache: dict[str, TokenReturn | None] = {}
+    stats.update({
+        "pool_db_seconds": 0.0,
+        "pool_discovery_seconds": 0.0,
+        "token_metadata_seconds": 0.0,
+        "parse_seconds": 0.0,
+        "insert_seconds": 0.0,
+        "new_pools": 0,
+        "token_cache_misses": 0,
+        "token_cache_hits": 0,
+        "pool_cache_hits": 0,
+        "parse_failures": 0,
+    })
 
-    for tx_hash in tx_hashes:
-        try:
-            receipt = w3.eth.get_transaction_receipt(tx_hash)
-        except Exception as e:
-            print(f"\n[!] Failed to fetch receipt for tx {tx_hash}: {e}")
+    def get_cached_token(token_address: str) -> TokenReturn | None:
+        cache_key = token_address.lower()
+        if cache_key in token_cache:
+            stats["token_cache_hits"] += 1
+            return token_cache[cache_key]
+
+        token_data = conn.get_token_data(token_address)
+        if token_data is None:
+            stats["token_cache_misses"] += 1
+            token_started_at = time.perf_counter()
+            token_data = cache_token_symbol(w3, conn, token_address)
+            stats["token_metadata_seconds"] += time.perf_counter() - token_started_at
+
+        token_cache[cache_key] = token_data
+        return token_data
+
+    for log in swap_logs:
+        if not log['topics']:
             continue
 
-        for log in receipt['logs']:
-            if not log['topics']:
-                continue
+        if len(log['topics']) < 1:
+            continue
 
-            if len(log['topics']) < 1:
-                continue
-
-            try:
-                # Check if pool exists
+        tx_hash = hex_value(log.get('transactionHash', ''))
+        try:
+            # Check if pool exists
+            pool_cache_key = log['address'].lower()
+            if pool_cache_key in pool_cache:
+                stats["pool_cache_hits"] += 1
+                pool = pool_cache[pool_cache_key]
+            else:
+                pool_db_started_at = time.perf_counter()
                 pool = conn.get_pool(log['address'])
-                if not pool['exists']:
-                    # Cycle through allowed DEX protocols to check if it is allowed
-                    for protocol, data in enabled_dex_config.items():
-                        # If the swap does not match the protocol, go to next item
-                        if not log['topics'][0].hex() == data['Keccak']:
-                            continue
+                stats["pool_db_seconds"] += time.perf_counter() - pool_db_started_at
+                pool_cache[pool_cache_key] = pool
 
-                        # Only use factories that belong to the chain we are reading from.
-                        factories = data['FactoriesByChain'].get(chain_id, [])
-                        if not factories:
-                            warn_if_chain_has_no_factories(protocol, chain_id)
-                            continue
+            if not pool['exists']:
+                pool_discovery_started_at = time.perf_counter()
+                # Cycle through allowed DEX protocols to check if it is allowed
+                for protocol, data in enabled_dex_config.items():
+                    # If the swap does not match the protocol, go to next item
+                    if not log['topics'][0].hex() == data['Keccak']:
+                        continue
 
-                        # Process for v2 structure
-                        if data['Version'] == 'v2':
-                            # Load token0 and token1 based on this item
-                            token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
-                            
-                            # Check if the DEX was created by one of the factory
-                            for ftry in factories:
-                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
-                                    # Update this pool into the pools list
-                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
-                                    pool['exists'] = True
-                                    pool['protocol'] = protocol
-                                    pool['token0'] = token0
-                                    pool['token1'] = token1
+                    # Only use factories that belong to the chain we are reading from.
+                    factories = data['FactoriesByChain'].get(chain_id, [])
+                    if not factories:
+                        warn_if_chain_has_no_factories(protocol, chain_id)
+                        continue
 
-                                    # Check token data in db. Scrape it if it doesn't exist
-                                    token0_cache = conn.get_token_data(token0)
-                                    token1_cache = conn.get_token_data(token1)
-                                    if token0_cache is None:
-                                        token0_cache = cache_token_symbol(w3, conn, token0) 
-                                    if token1_cache is None:
-                                        token1_cache = cache_token_symbol(w3, conn, token1)
-                                    break
-                            
-                        # Process for v3 structure
-                        elif data['Version'] == 'v3':
-                            # Load token0 and token1 based on this item
-                            token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
+                    # Process for v2 structure
+                    if data['Version'] == 'v2':
+                        # Load token0 and token1 based on this item
+                        token0, token1 = get_pair_tokens(w3, log['address'], data['PairAbi'])
 
-                            # Check if the DEX was created by one of the factory
-                            for ftry in factories:
-                                if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
-                                    # Update this pool into the pools list
-                                    conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
-                                    pool['exists'] = True
-                                    pool['fee_tier'] = str(fee)
-                                    pool['protocol'] = protocol
-                                    pool['token0'] = token0
-                                    pool['token1'] = token1
+                        # Check if the DEX was created by one of the factory
+                        for ftry in factories:
+                            if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1):
+                                # Update this pool into the pools list
+                                conn.insert_pool(log['address'], data['Protocol'], token0, token1, "v2")
+                                stats["new_pools"] += 1
+                                pool['exists'] = True
+                                pool['protocol'] = protocol
+                                pool['token0'] = token0
+                                pool['token1'] = token1
 
-                                    # Check token data in db. Scrape it if it doesn't exist
-                                    token0_cache = conn.get_token_data(token0)
-                                    token1_cache = conn.get_token_data(token1)
-                                    if token0_cache is None:
-                                        token0_cache = cache_token_symbol(w3, conn, token0) 
-                                    if token1_cache is None:
-                                        token1_cache = cache_token_symbol(w3, conn, token1)
-                                    break
+                                # Check token data in db. Scrape it if it doesn't exist
+                                token0_cache = get_cached_token(token0)
+                                token1_cache = get_cached_token(token1)
+                                break
 
-                
-                # Late check if pool was found (and added)
-                if not pool['exists']:
-                    continue
-                
-                token0 = pool.get('token0', '')
-                token1 = pool.get('token1', '')
-                token0_cache = conn.get_token_data(token0)
-                token1_cache = conn.get_token_data(token1)
-                if token0_cache is None:
-                    token0_cache = cache_token_symbol(w3, conn, token0) 
-                if token1_cache is None:
-                    token1_cache = cache_token_symbol(w3, conn, token1)
+                    # Process for v3 structure
+                    elif data['Version'] == 'v3':
+                        # Load token0 and token1 based on this item
+                        token0, token1, fee = get_pair_tokens(w3, log['address'], data['PairAbi'], True)
 
-                # Late check to ensure tokens were correctly collected
-                if token0_cache is None or token1_cache is None:
-                    print(f"[x] Error parsing log. Could not gather data for tokens in transaction: {receipt['transactionHash'].hex()}")
-                    continue
+                        # Check if the DEX was created by one of the factory
+                        for ftry in factories:
+                            if is_DEX_from_this_factory(w3, log['address'], ftry, data['FactoryAbi'], token0, token1, fee):
+                                # Update this pool into the pools list
+                                conn.insert_pool(log['address'], data['Protocol'], token0, token1, str(fee))
+                                stats["new_pools"] += 1
+                                pool['exists'] = True
+                                pool['fee_tier'] = str(fee)
+                                pool['protocol'] = protocol
+                                pool['token0'] = token0
+                                pool['token1'] = token1
 
-                # Action based on protocol
-                protocol_config = DEX_CONFIG[pool['protocol']]
-                print(
-                    f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
-                    f"swap log in tx {tx_hash}"
-                )
-                swap = protocol_config['Parser'](
-                        log, 
-                        receipt['transactionHash'].hex(), 
-                        w3, 
-                        protocol_config['PairAbi'], 
-                        token0_cache, 
-                        token1_cache, 
-                        CHAIN_CONFIG[chain_id]
-                    )
+                                # Check token data in db. Scrape it if it doesn't exist
+                                token0_cache = get_cached_token(token0)
+                                token1_cache = get_cached_token(token1)
+                                break
+                stats["pool_discovery_seconds"] += time.perf_counter() - pool_discovery_started_at
 
-                if swap is None:
-                    # Could not parse
-                    if pool['protocol'] == 'uniswap_v2':
-                        print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
-                    continue
-
-                # Insert parsed swap
-                conn.insert_swap(
-                    tx_hash=swap['tx_hash'],
-                    swap_index=swap.get('swap_index', 0),
-                    pair_address=swap['pair_address'],
-                    sender=swap['sender'],
-                    to_address=swap['to_address'],
-                    token0=swap['token0'],
-                    token1=swap['token1'],
-                    token_in=swap['token_in']['address'],
-                    token_out=swap['token_out']['address'],
-                    amount_in=swap['amount_in'],
-                    amount_out=swap['amount_out'],
-                    fee_tier=swap['fee_tier'],
-                    protocol=swap.get('protocol', 'unknown'),
-                    direction=swap['direction'],
-                    price_token1_per_token0=swap.get('price_token1_per_token0', ''),
-                    price_token0_per_token1=swap.get('price_token0_per_token1', ''),
-                    block_number=block_number,
-                    base_value=swap.get('base_value'),
-                    base_value_type=swap.get('base_value_type'),
-                    base_value_token=swap.get('base_value_token'),
-                    base_value_role=swap.get('base_value_role')
-                    )
-
-                swaps_found += 1
-
-            except Exception as e:
-                print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
+            # Late check if pool was found (and added)
+            if not pool['exists']:
                 continue
+
+            token0 = pool.get('token0', '')
+            token1 = pool.get('token1', '')
+            token0_cache = get_cached_token(token0)
+            token1_cache = get_cached_token(token1)
+
+            # Late check to ensure tokens were correctly collected
+            if token0_cache is None or token1_cache is None:
+                print(f"[x] Error parsing log. Could not gather data for tokens in transaction: {tx_hash}")
+                continue
+
+            # Action based on protocol
+            protocol_config = DEX_CONFIG[pool['protocol']]
+            print(
+                f"[+] Found {protocol_config['Protocol']} ({protocol_config['Version']}) "
+                f"swap log in tx {tx_hash}"
+            )
+            parse_started_at = time.perf_counter()
+            parser_args = (
+                log,
+                tx_hash,
+                w3,
+                protocol_config['PairAbi'],
+                token0_cache,
+                token1_cache,
+                CHAIN_CONFIG[chain_id],
+            )
+            if pool['protocol'] == 'uniswap_v3':
+                swap = protocol_config['Parser'](*parser_args, pool.get('fee_tier'))
+            else:
+                swap = protocol_config['Parser'](*parser_args)
+            stats["parse_seconds"] += time.perf_counter() - parse_started_at
+
+            if swap is None:
+                stats["parse_failures"] += 1
+                # Could not parse
+                if pool['protocol'] == 'uniswap_v2':
+                    print(f"[x] Error parsing log. Protocol: {pool['protocol']}")
+                continue
+
+            # Insert parsed swap
+            insert_started_at = time.perf_counter()
+            conn.insert_swap(
+                tx_hash=swap['tx_hash'],
+                swap_index=swap.get('swap_index', 0),
+                pair_address=swap['pair_address'],
+                sender=swap['sender'],
+                to_address=swap['to_address'],
+                token0=swap['token0'],
+                token1=swap['token1'],
+                token_in=swap['token_in']['address'],
+                token_out=swap['token_out']['address'],
+                amount_in=swap['amount_in'],
+                amount_out=swap['amount_out'],
+                fee_tier=swap['fee_tier'],
+                protocol=swap.get('protocol', 'unknown'),
+                direction=swap['direction'],
+                price_token1_per_token0=swap.get('price_token1_per_token0', ''),
+                price_token0_per_token1=swap.get('price_token0_per_token1', ''),
+                block_number=block_number,
+                base_value=swap.get('base_value'),
+                base_value_type=swap.get('base_value_type'),
+                base_value_token=swap.get('base_value_token'),
+                base_value_role=swap.get('base_value_role')
+            )
+            stats["insert_seconds"] += time.perf_counter() - insert_started_at
+
+            swaps_found += 1
+
+        except Exception as e:
+            print(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
+            continue
+
+    elapsed_seconds = time.perf_counter() - started_at
+    print(
+        f"[*] Block {block_number} swap logs: "
+        f"{stats['log_rpc_queries']} log RPC queries, "
+        f"{stats['candidate_logs']} candidate logs, "
+        f"{swaps_found} swaps stored, "
+        f"{stats['new_pools']} new pools, "
+        f"{stats['token_cache_misses']} token metadata misses, "
+        f"{stats['token_cache_hits']} token cache hits, "
+        f"{stats['pool_cache_hits']} pool cache hits, "
+        f"{stats['parse_failures']} parse failures, "
+        f"{stats['log_query_failures']} log query failures, "
+        f"{elapsed_seconds:.2f}s "
+        f"(logs {stats['log_query_seconds']:.2f}s, "
+        f"pool db {stats['pool_db_seconds']:.2f}s, "
+        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
+        f"tokens {stats['token_metadata_seconds']:.2f}s, "
+        f"parse {stats['parse_seconds']:.2f}s, "
+        f"insert {stats['insert_seconds']:.2f}s)."
+    )
 
     return swaps_found
 
