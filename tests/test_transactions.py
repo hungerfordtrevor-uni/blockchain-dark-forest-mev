@@ -14,7 +14,7 @@ conn.row_factory = sqlite3.Row
 cursor = conn.cursor()
 
 # Example transaction hash containing multiple swaps
-tx_hash = "038d42caa2489684673bd557b7dcfbb1d5d4ba28ae524fd56df825ca59c6a741"
+tx_hash = "0cd3e5574f37357741f7474e0d99102dfc2498e8a4467502ff8b3cf304a76c75"
 
 # Retrieve all swaps belonging to the transaction
 cursor.execute(
