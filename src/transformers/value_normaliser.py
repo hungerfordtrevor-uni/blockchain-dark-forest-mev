@@ -2,6 +2,7 @@ from src.dexConfig.chain_config import CHAIN_CONFIG
 import ccxt
 
 ETHEREUM_MAINNET = 1
+FALLBACK_WETH_PRICE = None
 
 # Retrieve configured WETH address from chain config
 # WETH is treated as the native wrapped asset
@@ -12,7 +13,11 @@ WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"]
 exchange = ccxt.kraken()
 
 def get_weth_usd_price():
+    global FALLBACK_WETH_PRICE
 
+    # Reuse cached ETH price if already fetched
+    if FALLBACK_WETH_PRICE is not None:
+        return FALLBACK_WETH_PRICE
     """
     Fetch current ETH/USD market price from Kraken.
     WETH maintains a 1:1 peg with ETH,
@@ -23,8 +28,10 @@ def get_weth_usd_price():
     """
     ticker = exchange.fetch_ticker("ETH/USD")
 
-    # Return latest traded market price
-    return ticker["last"]
+    # Cache fetched market price
+    FALLBACK_WETH_PRICE = ticker["last"]
+    # Return cached market price
+    return FALLBACK_WETH_PRICE
 
 def group_swaps_by_transaction(swaps):
     """
