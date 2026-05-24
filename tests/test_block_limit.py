@@ -30,6 +30,30 @@ class TestBlockLimit(unittest.TestCase):
         # Swap fetcher should have been called once, covering the same 3 blocks
         mock_fetch_swaps.assert_called_once_with(w3, conn, 100, 102)
 
+    @patch("src.scraper.scraper.fetch_and_store_swaps_for_block_range", return_value=0)
+    @patch("src.scraper.scraper.fetch_and_store_block")
+    @patch("src.scraper.scraper.print_block_progress")
+    def test_process_block_range_uses_full_range_when_no_cap(
+        self,
+        mock_print_progress,
+        mock_fetch_block,
+        mock_fetch_swaps,
+    ):
+        # No cap given — the scraper should process every block in the range (200, 201, 202).
+        # No real network calls — w3 and conn are fakes.
+        w3 = MagicMock()
+        conn = MagicMock()
+
+        scraper.process_block_range(w3, conn, 200, 202)
+
+        # All 3 blocks should have been fetched, nothing skipped
+        self.assertEqual(mock_fetch_block.call_count, 3)
+        mock_fetch_block.assert_any_call(w3, conn, 200)
+        mock_fetch_block.assert_any_call(w3, conn, 201)
+        mock_fetch_block.assert_any_call(w3, conn, 202)
+        # Swap fetcher should cover the full range in one call
+        mock_fetch_swaps.assert_called_once_with(w3, conn, 200, 202)
+
 
 if __name__ == "__main__":
     unittest.main()
