@@ -167,5 +167,22 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(creds.api_key, "valid-key")
 
 
+class TestRateParser(unittest.TestCase):
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_seconds_unit_applies_95_percent_capacity(self, mock_post, _mock_dotenv):
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # "100/s" should give 95.0 — the full per-second rate scaled down to 95%
+        # so we never run the key right at its hard limit.
+        # All three spellings of "second" should produce the same result.
+        self.assertAlmostEqual(creds.__rate_parser__("100/s"),      95.0)
+        self.assertAlmostEqual(creds.__rate_parser__("100/sec"),    95.0)
+        self.assertAlmostEqual(creds.__rate_parser__("100/second"), 95.0)
+
+
 if __name__ == "__main__":
     unittest.main()
