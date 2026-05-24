@@ -97,5 +97,51 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "There are no valid credentials to use")
 
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_missing_env_vars_skips_provider(self, mock_post, _mock_dotenv):
+        # Only provide the URL — omit API_ALCHEMY and RATE_ALCHEMY.
+        # The code checks for each env var in order and skips the entire
+        # provider if any are missing, so no credentials should be built.
+        partial_env = {
+            "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+        }
+
+        with patch.dict(os.environ, partial_env, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                Credentials()
+
+        self.assertEqual(str(ctx.exception), "There are no valid credentials to use")
+
+        # Because the provider was skipped before reaching the connection test,
+        # requests.post should never have been called at all.
+        # assert_not_called() is a built-in MagicMock helper for exactly this.
+        mock_post.assert_not_called()
+
+
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_fastest_rate_selected_first(self, mock_post, _mock_dotenv):
+        # Provide two API keys with different rate limits.
+        # Comma-separated values are split by the credentials loader,
+        # so this is how you tell it about multiple keys.
+        multi_key_env = {
+            "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+            "API_ALCHEMY": "slow-key,fast-key",
+            "RATE_ALCHEMY": "100/s,300/s",
+        }
+
+        # Both keys pass the connection test — we want to isolate the
+        # sorting behaviour, not the validation behaviour.
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, multi_key_env, clear=False):
+            creds = Credentials()
+
+        # The 300/s key should be selected as the active credential
+        # because it has the higher rate limit.
+        self.assertEqual(creds.api_key, "fast-key")
+
+
 if __name__ == "__main__":
     unittest.main()
