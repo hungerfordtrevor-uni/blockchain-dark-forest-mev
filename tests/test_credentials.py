@@ -143,5 +143,29 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(creds.api_key, "fast-key")
 
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_one_fails_one_valid_loads_valid_key(self, mock_post, _mock_dotenv):
+        multi_key_env = {
+            "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+            "API_ALCHEMY": "fail-key,valid-key",
+            "RATE_ALCHEMY": "300/s,300/s",
+        }
+
+        fail_response = MagicMock()
+        fail_response.status_code = 401
+
+        # side_effect accepts a list of return values, one per call in order.
+        # First call to requests.post gets fail_response, second gets the success.
+        # This lets us simulate different keys getting different results.
+        mock_post.side_effect = [fail_response, mock_rpc_success()]
+
+        with patch.dict(os.environ, multi_key_env, clear=False):
+            creds = Credentials()
+
+        # The failed key should have been dropped, leaving only the valid one.
+        self.assertEqual(creds.api_key, "valid-key")
+
+
 if __name__ == "__main__":
     unittest.main()
