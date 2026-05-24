@@ -75,5 +75,27 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(str(ctx.exception), "There are no valid credentials to use")
 
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_rpc_error_in_response_drops_credential(self, mock_post, _mock_dotenv):
+        # This test covers a different failure mode to test 2.
+        # The HTTP status is 200 (the network request succeeded), but the
+        # JSON body contains an "error" key — which is how Ethereum RPC nodes
+        # report problems like an invalid API key or rate limiting.
+        rpc_error_response = MagicMock()
+        rpc_error_response.status_code = 200
+        rpc_error_response.json.return_value = {
+            "error": {"message": "invalid api-key"}
+        }
+
+        mock_post.return_value = rpc_error_response
+
+        with patch.dict(os.environ, ENV, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                Credentials()
+
+        self.assertEqual(str(ctx.exception), "There are no valid credentials to use")
+
+
 if __name__ == "__main__":
     unittest.main()
