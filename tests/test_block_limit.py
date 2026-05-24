@@ -54,6 +54,34 @@ class TestBlockLimit(unittest.TestCase):
         # Swap fetcher should cover the full range in one call
         mock_fetch_swaps.assert_called_once_with(w3, conn, 200, 202)
 
+    @patch("src.scraper.scraper.fetch_and_store_swaps_for_block_range", return_value=0)
+    @patch("src.scraper.scraper.fetch_and_store_block")
+    @patch("src.scraper.scraper.print_block_progress")
+    def test_process_blocks_handles_non_contiguous_blocks(
+        self,
+        mock_print_progress,
+        mock_fetch_block,
+        mock_fetch_swaps,
+    ):
+        # Blocks 100, 104, 109 have gaps between them — they aren't a clean sequence.
+        # Each gap means a separate swap fetch call since they can't be batched together.
+        # No real network calls — w3 and conn are fakes.
+        w3 = MagicMock()
+        conn = MagicMock()
+
+        scraper.process_blocks(w3, conn, [100, 104, 109])
+
+        # All 3 blocks should still be individually fetched
+        self.assertEqual(mock_fetch_block.call_count, 3)
+        mock_fetch_block.assert_any_call(w3, conn, 100)
+        mock_fetch_block.assert_any_call(w3, conn, 104)
+        mock_fetch_block.assert_any_call(w3, conn, 109)
+        # Because there are gaps, each block gets its own swap fetch call
+        self.assertEqual(mock_fetch_swaps.call_count, 3)
+        mock_fetch_swaps.assert_any_call(w3, conn, 100, 100)
+        mock_fetch_swaps.assert_any_call(w3, conn, 104, 104)
+        mock_fetch_swaps.assert_any_call(w3, conn, 109, 109)
+
 
 if __name__ == "__main__":
     unittest.main()
