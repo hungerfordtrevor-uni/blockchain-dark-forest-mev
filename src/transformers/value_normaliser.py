@@ -6,18 +6,13 @@ FALLBACK_WETH_PRICE = None
 
 # Retrieve configured WETH address from chain config
 # WETH is treated as the native wrapped asset
-WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"]
+WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"].lower()
 
 # Initialise Kraken exchange connection once
 # This avoids repeatedly reconnecting during processing
 exchange = ccxt.kraken()
 
 def get_weth_usd_price():
-    global FALLBACK_WETH_PRICE
-
-    # Reuse cached ETH price if already fetched
-    if FALLBACK_WETH_PRICE is not None:
-        return FALLBACK_WETH_PRICE
     """
     Fetch current ETH/USD market price from Kraken.
     WETH maintains a 1:1 peg with ETH,
@@ -26,6 +21,12 @@ def get_weth_usd_price():
     Returns:
         float: Current ETH/USD market price
     """
+    global FALLBACK_WETH_PRICE
+
+    # Reuse cached ETH price if already fetched
+    if FALLBACK_WETH_PRICE is not None:
+        return FALLBACK_WETH_PRICE
+    
     ticker = exchange.fetch_ticker("ETH/USD")
 
     # Cache fetched market price
@@ -86,23 +87,27 @@ def infer_weth_price_from_swap(swap):
     # Only stablecoin swaps can provide USD pricing
     if swap["base_value_type"] != "stable":
         return None
+    
+    # Normalise addresses to lowercase for safe comparison.
+    token_in = swap["token_in"].lower()
+    token_out = swap["token_out"].lower()
 
     # Stable USD value already calculated
     base_value = float(swap["base_value"])
 
     # Determine how much WETH participated in the swap
-    if swap["token_in"] == WETH_ADDRESS:
+    if token_in == WETH_ADDRESS:
         weth_amount = float(swap["amount_in"])
-
-    elif swap["token_out"] == WETH_ADDRESS:
+ 
+    elif token_out == WETH_ADDRESS:
         weth_amount = float(swap["amount_out"])
 
     else:
         # No WETH involved in this stable swap
         return None
     
-    # Prevent divide-by-zero
-    if weth_amount == 0:
+    # Prevent divide by zero
+    if weth_amount <= 0:
         return None
 
     # Infer ETH/USD price
@@ -134,6 +139,7 @@ def normalise_transaction_swaps(swaps):
     2. Fallback to live ETH/USD market price
     """
     weth_price = None
+    pricing_method = None
 
     # first pass:
     # locate a stable swap involving WETH
@@ -166,14 +172,12 @@ def normalise_transaction_swaps(swaps):
                 f"[x] Failed to fetch fallback ETH price: {e}"
             )
 
-            # Mark unresolved swaps
+            # Cannot resolve native swap values — Mark unresolved swaps
             for swap in swaps:
 
                 # Stable swaps are already USD-valued
                 if swap["base_value_type"] == "stable":
-                    swap["normalised_usd_value"] = float(
-                        swap["base_value"]
-                    )
+                    swap["normalised_usd_value"] = float(swap["base_value"])
                     swap["normalisation_status"] = "already_stable"
 
                 else:
@@ -187,34 +191,38 @@ def normalise_transaction_swaps(swaps):
     for swap in swaps:
         # Stable swaps already contain USD value
         if swap["base_value_type"] == "stable":
-            swap["normalised_usd_value"] = float(
-                swap["base_value"]
-            )
+            swap["normalised_usd_value"] = float(swap["base_value"])
             swap["normalisation_status"] = "already_stable"
 
         # Convert native values into USD
         elif swap["base_value_type"] == "native":
-
-            swap["normalised_usd_value"] = normalise_native_swap(
-                swap,
-                weth_price
-            )
+            swap["normalised_usd_value"] = normalise_native_swap(swap, weth_price)
             swap["normalisation_status"] = pricing_method
 
     return swaps
 
-def calculate_transaction_usd_total(swaps):
+def calculate_transaction_usd_value(swaps):
     """
-    Calculate total USD value across all swaps
-    within a transaction after normalisation.
-    """
-    total = 0
+    Calculate representative USD value for a transaction.
 
+    Prefers stable swap values where available to avoid
+    double-counting intermediate routing swaps.
+    """
+    # Prefer stable swap value — most reliable USD reference.
     for swap in swaps:
-        # Sum all successfully normalised swaps
-        if swap.get("normalised_usd_value") is not None:
-            total += float(
-                swap["normalised_usd_value"]
-            )
-
-    return total
+        if (
+            swap["base_value_type"] == "stable"
+            and swap.get("normalised_usd_value") is not None
+        ):
+            return float(swap["normalised_usd_value"])
+ 
+    # Fall back to native swap value if no stable swap exists.
+    for swap in swaps:
+        if (
+            swap["base_value_type"] == "native"
+            and swap.get("normalised_usd_value") is not None
+        ):
+            return float(swap["normalised_usd_value"])
+ 
+    return None
+ 
