@@ -12,6 +12,7 @@ from src.tokens import (
     get_token_symbol,
     ERC20_SYMBOL_ABI
 )
+from src.transformers import normalise_transaction_swaps
 
 
 # Keeps track of warnings we have already printed, so we do not print the same
@@ -697,7 +698,7 @@ def fetch_and_store_swaps_for_block_range(
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
     print_status(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
-    swap_rows = []
+    pending_swaps = []
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
         "pool_db_seconds": 0.0,
@@ -947,36 +948,48 @@ def fetch_and_store_swaps_for_block_range(
                     print_status_message(f"[x] Error parsing log. Protocol: {pool['protocol']}")
                 continue
 
-            swap_rows.append((
-                swap['tx_hash'],
-                swap.get('swap_index', 0),
-                swap['pair_address'],
-                swap['sender'],
-                swap['to_address'],
-                swap['token0'],
-                swap['token1'],
-                swap['token_in']['address'],
-                swap['token_out']['address'],
-                swap['amount_in'],
-                swap['amount_out'],
-                swap['fee_tier'],
-                swap.get('protocol', 'unknown'),
-                swap['direction'],
-                swap.get('price_token1_per_token0', ''),
-                swap.get('price_token0_per_token1', ''),
-                swap_block_number,
-                swap.get('base_value'),
-                swap.get('base_value_type'),
-                swap['base_value_token']['symbol'] if swap.get('base_value_token') is not None else None,
-                swap.get('base_value_role'),
-            ))
-
+            swap['block_number'] = swap_block_number
+            pending_swaps.append(swap)
             swaps_found += 1
 
         except Exception as e:
             print_status_message(f"[!] Failed to decode swap log in tx {tx_hash}: {e}")
             continue
 
+    tx_groups: dict[str, list] = {}
+    for s in pending_swaps:
+        tx_groups.setdefault(s['tx_hash'], []).append(s)
+    for tx_swaps in tx_groups.values():
+        normalise_transaction_swaps(tx_swaps)
+
+    swap_rows = [
+        (
+            s['tx_hash'],
+            s.get('swap_index', 0),
+            s['pair_address'],
+            s['sender'],
+            s['to_address'],
+            s['token0'],
+            s['token1'],
+            s['token_in']['address'],
+            s['token_out']['address'],
+            s['amount_in'],
+            s['amount_out'],
+            s['fee_tier'],
+            s.get('protocol', 'unknown'),
+            s['direction'],
+            s.get('price_token1_per_token0', ''),
+            s.get('price_token0_per_token1', ''),
+            s['block_number'],
+            s.get('base_value'),
+            s.get('base_value_type'),
+            s['base_value_token']['symbol'] if s.get('base_value_token') is not None else None,
+            s.get('base_value_role'),
+            s.get('normalised_usd_value'),
+            s.get('normalisation_status'),
+        )
+        for s in pending_swaps
+    ]
     insert_started_at = time.perf_counter()
     conn.insert_swaps(swap_rows)
     stats["insert_seconds"] += time.perf_counter() - insert_started_at
@@ -1018,7 +1031,6 @@ def fetch_and_store_swaps_for_block_range(
         f"parse {stats['parse_seconds']:.2f}s, "
         f"insert {stats['insert_seconds']:.2f}s)."
     )
-
     return swaps_found
 
 

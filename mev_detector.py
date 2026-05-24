@@ -230,7 +230,7 @@ def main():
 
     print(f"[*] Using provider: {creds.provider}")
 
-    w3 = Web3(Web3.HTTPProvider(creds.url))
+    w3 = Web3(Web3.HTTPProvider(creds.url+creds.api_key))
 
     if not w3.is_connected():
         print("[!] Failed to connect to Web3")
