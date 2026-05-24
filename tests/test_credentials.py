@@ -167,5 +167,75 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(creds.api_key, "valid-key")
 
 
+class TestRateParser(unittest.TestCase):
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_seconds_unit_applies_95_percent_capacity(self, mock_post, _mock_dotenv):
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # "100/s" should give 95.0 — the full per-second rate scaled down to 95%
+        # so we never run the key right at its hard limit.
+        # All three spellings of "second" should produce the same result.
+        self.assertAlmostEqual(creds.__rate_parser__("100/s"),      95.0)
+        self.assertAlmostEqual(creds.__rate_parser__("100/sec"),    95.0)
+        self.assertAlmostEqual(creds.__rate_parser__("100/second"), 95.0)
+
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_minutes_and_hours_convert_to_per_second(self, mock_post, _mock_dotenv):
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # 60 requests per minute = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("60/min"),    0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("60/minute"), 0.95)
+        # 3600 requests per hour = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("3600/h"),    0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("3600/hour"), 0.95)
+
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_day_week_month_convert_to_per_second(self, mock_post, _mock_dotenv):
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # 86400 requests per day = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("86400/d"),   0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("86400/day"), 0.95)
+        # 604800 requests per week = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("604800/w"),    0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("604800/week"), 0.95)
+        # 2419200 requests per month (28 days) = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("2419200/m"),     0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("2419200/month"), 0.95)
+
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_faster_unit_wins_cross_unit_comparison(self, mock_post, _mock_dotenv):
+        # Two keys with rates in different units — 3/s vs 30/min.
+        # 3/s = 2.85 effective, 30/min = 0.475 effective, so 3/s should win.
+        cross_unit_env = {
+            "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+            "API_ALCHEMY": "slow-key,fast-key",
+            "RATE_ALCHEMY": "30/min,3/s",
+        }
+
+        # Both keys pass the connection test so only the sorting is being checked
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, cross_unit_env, clear=False):
+            creds = Credentials()
+
+        # The 3/s key should be selected as the active credential
+        self.assertEqual(creds.api_key, "fast-key")
+
+
 if __name__ == "__main__":
     unittest.main()
