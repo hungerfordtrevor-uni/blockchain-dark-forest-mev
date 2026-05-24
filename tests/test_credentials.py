@@ -183,6 +183,21 @@ class TestRateParser(unittest.TestCase):
         self.assertAlmostEqual(creds.__rate_parser__("100/sec"),    95.0)
         self.assertAlmostEqual(creds.__rate_parser__("100/second"), 95.0)
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_minutes_and_hours_convert_to_per_second(self, mock_post, _mock_dotenv):
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # 60 requests per minute = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("60/min"),    0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("60/minute"), 0.95)
+        # 3600 requests per hour = 1 per second, then scaled to 95%
+        self.assertAlmostEqual(creds.__rate_parser__("3600/h"),    0.95)
+        self.assertAlmostEqual(creds.__rate_parser__("3600/hour"), 0.95)
+
 
 if __name__ == "__main__":
     unittest.main()
