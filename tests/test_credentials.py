@@ -1,0 +1,58 @@
+import os
+import unittest
+from unittest.mock import patch, MagicMock
+
+from src.credentials.credentials import Credentials
+
+
+# These are the environment variable values our tests will inject.
+# Using fake values means we never touch a real API key in tests.
+ENV = {
+    "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+    "API_ALCHEMY": "test-api-key",
+    "RATE_ALCHEMY": "300/s",
+}
+
+
+def mock_rpc_success():
+    """
+    Builds a fake HTTP response that looks like a successful Alchemy RPC call.
+    MagicMock lets us create an object that pretends to be a requests.Response
+    without making any real network request.
+    https://docs.python.org/3/library/unittest.mock-examples.html
+    """
+    response = MagicMock()
+    response.status_code = 200
+    # .json() is what the code calls to read the response body.
+    # We tell the mock to return a dict that looks like a real eth_blockNumber reply.
+    response.json.return_value = {"result": "0x1234567"}
+    return response
+
+
+class TestCredentials(unittest.TestCase):
+
+    # @patch temporarily replaces a real function with a fake one for the
+    # duration of this test. The replaced functions are passed in as arguments
+    # in reverse order (bottom decorator = first argument after self).
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_valid_credential_loads_successfully(self, mock_post, _mock_dotenv):
+        # Tell requests.post to return our fake success response
+        # instead of making a real HTTP call.
+        mock_post.return_value = mock_rpc_success()
+
+        # patch.dict temporarily adds our fake env vars into os.environ.
+        # clear=False means we only add/override these keys, leaving
+        # everything else in the environment untouched.
+        with patch.dict(os.environ, ENV, clear=False):
+            creds = Credentials()
+
+        # Assert that the three public attributes were set correctly
+        # from the env vars we injected above.
+        self.assertEqual(creds.provider, "Alchemy")
+        self.assertEqual(creds.url, "https://eth-mainnet.g.alchemy.com/v2/")
+        self.assertEqual(creds.api_key, "test-api-key")
+
+
+if __name__ == "__main__":
+    unittest.main()
