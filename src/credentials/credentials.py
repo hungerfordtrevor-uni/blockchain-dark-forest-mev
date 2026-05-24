@@ -1,6 +1,8 @@
+import string
 import yaml
-import json
 import requests
+import dotenv
+import os
 
 class Credentials():
     """
@@ -15,11 +17,52 @@ class Credentials():
         failCredential(): Update a credential as failed / invalid and cycle to the next available key
     """
     def __init__(self) -> None:
-        with open('config.yaml', 'r') as file:
-            self.__credentials = yaml.safe_load(file)
+        self.__credentials = []
+        
+        # Load the environment variables
+        dotenv.load_dotenv()
 
-        # Extract only the credentials from the config
-        self.__credentials = self.__credentials["credentials"]
+        # Build a mapping dict to control data extraction
+        mappings = dict()
+        mappings["Alchemy"] = {"url": "URL_ALCHEMY", "keys": "API_ALCHEMY", "rates": "RATE_ALCHEMY"}
+        mappings["Etherscan"] = {"url": "URL_ETHERSCAN", "keys": "API_ETHERSCAN", "rates": "RATE_ETHERSCAN"}
+        mappings["Infura"] = {"url": "URL_INFURA", "keys": "API_INFURA", "rates": "RATE_INFURA"}
+
+        # Extract data
+        for k, v in mappings.items():
+            # read keys and rates and split them
+            keys = os.environ.get(v['keys'])
+            if keys is None:
+                continue
+            rates = os.environ.get(v['rates'])
+            if rates is None:
+                continue
+            keys = [x.strip() for x in keys.split(",")]
+            rates = [x.strip() for x in rates.split(",")]
+            # Next if there is a mismatch in length
+            if len(keys) != len(rates):
+                continue
+            
+            # Parse the url
+            url = os.environ.get(v['url'])
+            if url is not None:
+                url = url if url[-1] == "/" else url+"/"
+
+            # Process the keys and build credentials
+            for idx, key in enumerate(keys):
+                k = {
+                        "provider": "Alchemy",
+                        "api-key": key,
+                        "url": url,
+                        "rate-per-second": self.__rate_parser__(rates[idx])
+                    }
+                if k['rate-per-second'] == 0.0 or k['url'] == "" or key == "":
+                    continue
+                # all successful, add it to the credentials
+                self.__credentials.append(k)
+
+        # Sort all the keys by fastest first
+        self.__credentials.sort(key=lambda x: x["rate-per-second"], reverse=True)
 
         # Format each credential with the two following attributes.
         # - A valid flag that disables upon failure. Resets with each run
@@ -35,16 +78,7 @@ class Credentials():
                 cred["is-valid"] = False
                 continue
 
-            # Attempt to normalize the rate.
             try:
-                rate_per_second = self.__rate_normalizer__(cred)
-                if rate_per_second == 0.0:
-                    cred["is-valid"] = False
-                    continue
-
-                # Save the rate into the credential and ark it as valid
-                cred["rate-per-second"] = rate_per_second
-
                 # Test API key connection ---
                 if not self.__test_connection__(cred):
                     cred["is-valid"] = False
@@ -107,31 +141,27 @@ class Credentials():
         self.api_key = self.__credentials[self.__current_credential]["api-key"]
 
 
-    def __rate_normalizer__(self, cred: dict) -> float:
+    def __rate_parser__(self, rate: str):
         """
-        This function will normalize the rate limits of a credential and return the one with the
-        highest rate
+        This function takes the rate string and parses it into the proper key and value for normalizing
         """
-        rates = []
+
+        speed, period = rate.split("/", 1)
         key_capacity = 0.95  # Percentage of max speed that they key should operate at.
 
-        # Add each key in a per second rate
-        for key, value in cred["rate-limit"].items():
-            match key:
-                case "requests-per-second": rates.append(value * key_capacity)
-                case "requests-per-minute": rates.append(value / 60 * key_capacity)
-                case "requests-per-hour": rates.append(value / 60 / 60 * key_capacity)
-                case "requests-per-day": rates.append(value / 24 / 60 / 60 * key_capacity)
-                case "requests-per-month": rates.append(value / 28 / 24 / 60 / 60 * key_capacity)
-                case _: pass
-
-        # Throw error on no valid rates
-        if len(rates) == 0:
-            raise KeyError("No valid rate limits were supplied")
-
-        # Return the highest rate
-        rates.sort(reverse=True)
-        return rates[0]
+        match period:
+            case "s"|"sec"|"second":
+                return {"rate-limit": {"requests-per-second": int(speed) * key_capacity}}
+            case "min"|"minute":
+                return {"rate-limit": {"requests-per-second": int(speed) / 60 * key_capacity}}
+            case "h"|"hour":
+                return {"rate-limit": {"requests-per-second": int(speed) / 60 / 60 * key_capacity}}
+            case "d"|"day":
+                return {"rate-limit": {"requests-per-second": int(speed) / 24 / 60 / 60 * key_capacity}}
+            case "w"|"week":
+                return {"rate-limit": {"requests-per-second": int(speed) / 7 / 24 / 60 / 60 * key_capacity}}
+            case "m"|"month":
+                return {"rate-limit": {"requests-per-second": int(speed) / 28 / 24 / 60 / 60 * key_capacity}}
 
     def __test_connection__(self, cred: dict) -> bool:
         """
@@ -154,7 +184,7 @@ class Credentials():
         try:
             # Send POST request to the provider (e.g. Alchemy/Infura)
             # timeout prevents the program from hanging indefinitely
-            response = requests.post(cred["url"], json=payload, timeout=5)
+            response = requests.post(cred["url"]+cred["api-key"], json=payload, timeout=5)
 
             # Check for HTTP-level errors (e.g. 401, 403, 500)
             if response.status_code != 200:
