@@ -1,0 +1,35 @@
+import unittest
+from unittest.mock import MagicMock, patch
+
+import src.scraper.scraper as scraper
+
+
+class TestBlockLimit(unittest.TestCase):
+    @patch("src.scraper.scraper.fetch_and_store_swaps_for_block_range", return_value=0)
+    @patch("src.scraper.scraper.fetch_and_store_block")
+    @patch("src.scraper.scraper.print_block_progress")
+    def test_process_block_range_respects_max_blocks(
+        self,
+        mock_print_progress,
+        mock_fetch_block,
+        mock_fetch_swaps,
+    ):
+        # Range is 100-110 (11 blocks) but we cap it at 3.
+        # No real network calls — w3 and conn are fakes.
+        w3 = MagicMock()
+        conn = MagicMock()
+
+        scraper.process_block_range(w3, conn, 100, 110, max_blocks=3)
+
+        # Should have fetched exactly 3 blocks, not all 11
+        self.assertEqual(mock_fetch_block.call_count, 3)
+        # Should be the first 3 blocks in the range
+        mock_fetch_block.assert_any_call(w3, conn, 100)
+        mock_fetch_block.assert_any_call(w3, conn, 101)
+        mock_fetch_block.assert_any_call(w3, conn, 102)
+        # Swap fetcher should have been called once, covering the same 3 blocks
+        mock_fetch_swaps.assert_called_once_with(w3, conn, 100, 102)
+
+
+if __name__ == "__main__":
+    unittest.main()
