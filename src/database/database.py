@@ -129,6 +129,25 @@ class MEVDatabase:
             )
         ''')
 
+        # This table will be used to aggregate the total tokens in / out by token by transaction
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS transaction_token_flows (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                tx_hash         TEXT NOT NULL REFERENCES transactions(tx_hash),
+                token_address   TEXT NOT NULL,
+                token_symbol    TEXT,
+                decimals        INTEGER,
+                raw_amount_in   TEXT,
+                raw_amount_out  TEXT,
+                amount_in       TEXT,
+                amount_out      TEXT,
+                net_amount      TEXT,
+                usd_price       REAL,
+                usd_net         REAL,
+                UNIQUE(tx_hash, token_address)
+            )
+            ''')
+
         conn.commit()
         return conn
 
