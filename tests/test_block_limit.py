@@ -82,6 +82,27 @@ class TestBlockLimit(unittest.TestCase):
         mock_fetch_swaps.assert_any_call(w3, conn, 104, 104)
         mock_fetch_swaps.assert_any_call(w3, conn, 109, 109)
 
+    @patch("src.scraper.scraper.fetch_and_store_swaps_for_block_range", return_value=0)
+    @patch("src.scraper.scraper.fetch_and_store_block")
+    @patch("src.scraper.scraper.print_block_progress")
+    def test_process_blocks_does_nothing_when_list_is_empty(
+        self,
+        mock_print_progress,
+        mock_fetch_block,
+        mock_fetch_swaps,
+    ):
+        # Passing an empty list — there's nothing to do, so nothing should be called.
+        # No real network calls — w3 and conn are fakes.
+        w3 = MagicMock()
+        conn = MagicMock()
+
+        scraper.process_blocks(w3, conn, [])
+
+        # No blocks fetched, no swaps fetched, no progress printed
+        mock_fetch_block.assert_not_called()
+        mock_fetch_swaps.assert_not_called()
+        mock_print_progress.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
