@@ -698,6 +698,7 @@ def fetch_and_store_swaps_for_block_range(
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
     print_status(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
+    total_swaps = 0
     pending_swaps = []
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
@@ -725,7 +726,7 @@ def fetch_and_store_swaps_for_block_range(
         "token_multicall_tokens": 0,
         "token_multicall_failures": 0,
         "pool_metadata_failures": 0,
-        "parse_failures": 0,
+        "parse_failures": 0
     })
     pool_cache, pool_metadata = prefetch_pool_metadata(
         w3,
@@ -961,6 +962,7 @@ def fetch_and_store_swaps_for_block_range(
         tx_groups.setdefault(s['tx_hash'], []).append(s)
     for tx_swaps in tx_groups.values():
         normalise_transaction_swaps(tx_swaps)
+        # Aggregate and escalate swap values to the transaction layer
 
     swap_rows = [
         (
@@ -998,38 +1000,38 @@ def fetch_and_store_swaps_for_block_range(
     if swap_logs:
         print()
     print(
-        f"[*] Block(s) {range_label} swap logs: "
-        f"{stats['log_rpc_queries']} log RPC queries, "
-        f"{stats['candidate_logs']} candidate logs, "
-        f"{swaps_found} swaps stored, "
-        f"{stats['new_pools']} new pools, "
-        f"{stats['token_cache_misses']} token metadata misses, "
-        f"{stats['token_cache_hits']} token cache hits, "
-        f"{stats['pool_cache_hits']} pool cache hits, "
-        f"{stats['pool_multicall_pools']} multicall pools, "
-        f"{stats['pool_multicall_calls']} multicall reads, "
-        f"{stats['pool_multicall_failures']} multicall failures, "
-        f"{stats['factory_multicall_pools']} factory multicall pools, "
-        f"{stats['factory_multicall_calls']} factory multicall reads, "
-        f"{stats['factory_multicall_hits']} factory multicall hits, "
-        f"{stats['factory_multicall_misses']} factory fallback checks, "
-        f"{stats['factory_multicall_failures']} factory multicall failures, "
-        f"{stats['token_multicall_tokens']} multicall tokens, "
-        f"{stats['token_multicall_calls']} token multicall reads, "
-        f"{stats['token_multicall_failures']} token multicall failures, "
-        f"{stats['pool_metadata_failures']} pool metadata failures, "
-        f"{stats['parse_failures']} parse failures, "
-        f"{stats['log_query_failures']} log query failures, "
-        f"{elapsed_seconds:.2f}s "
-        f"(logs {stats['log_query_seconds']:.2f}s, "
-        f"pool db {stats['pool_db_seconds']:.2f}s, "
-        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, "
-        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, "
-        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
-        f"token multicall {stats['token_multicall_seconds']:.2f}s, "
-        f"tokens {stats['token_metadata_seconds']:.2f}s, "
-        f"parse {stats['parse_seconds']:.2f}s, "
-        f"insert {stats['insert_seconds']:.2f}s)."
+        f"[*] Block(s) {range_label} swap logs: \n"
+        f"{stats['log_rpc_queries']} log RPC queries, \n"
+        f"{stats['candidate_logs']} candidate logs, \n"
+        f"{swaps_found} swaps stored, \n"
+        f"{stats['new_pools']} new pools, \n"
+        f"{stats['token_cache_misses']} token metadata misses, \n"
+        f"{stats['token_cache_hits']} token cache hits, \n"
+        f"{stats['pool_cache_hits']} pool cache hits, \n"
+        f"{stats['pool_multicall_pools']} multicall pools, \n"
+        f"{stats['pool_multicall_calls']} multicall reads, \n"
+        f"{stats['pool_multicall_failures']} multicall failures, \n"
+        f"{stats['factory_multicall_pools']} factory multicall pools, \n"
+        f"{stats['factory_multicall_calls']} factory multicall reads, \n"
+        f"{stats['factory_multicall_hits']} factory multicall hits, \n"
+        f"{stats['factory_multicall_misses']} factory fallback checks, \n"
+        f"{stats['factory_multicall_failures']} factory multicall failures, \n"
+        f"{stats['token_multicall_tokens']} multicall tokens, \n"
+        f"{stats['token_multicall_calls']} token multicall reads, \n"
+        f"{stats['token_multicall_failures']} token multicall failures, \n"
+        f"{stats['pool_metadata_failures']} pool metadata failures, \n"
+        f"{stats['parse_failures']} parse failures, \n"
+        f"{stats['log_query_failures']} log query failures, \n"
+        f"{elapsed_seconds:.2f}s \n"
+        f"(logs {stats['log_query_seconds']:.2f}s, \n"
+        f"pool db {stats['pool_db_seconds']:.2f}s, \n"
+        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, \n"
+        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, \n"
+        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, \n"
+        f"token multicall {stats['token_multicall_seconds']:.2f}s, \n"
+        f"tokens {stats['token_metadata_seconds']:.2f}s, \n"
+        f"parse {stats['parse_seconds']:.2f}s, \n"
+        f"insert {stats['insert_seconds']:.2f}s).\n"
     )
     return swaps_found
 

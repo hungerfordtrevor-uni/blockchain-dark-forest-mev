@@ -66,13 +66,15 @@ class MEVDatabase:
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS transactions (
-                tx_hash TEXT PRIMARY KEY,
-                block_number INTEGER,
-                from_address TEXT,
-                to_address TEXT,
-                gas_used INTEGER,
-                gas_price_gwei REAL,
-                tx_index INTEGER,
+                tx_hash               TEXT     PRIMARY KEY,
+                block_number          INTEGER,
+                from_address          TEXT,
+                to_address            TEXT,
+                gas_used              INTEGER,
+                gas_price_gwei        REAL,
+                tx_index              INTEGER,
+                value_usd_notational  REAL,
+                value_usd_volumn      REAL,
                 FOREIGN KEY (block_number) REFERENCES blocks (block_number) ON DELETE CASCADE
             )
         ''')
@@ -134,6 +136,7 @@ class MEVDatabase:
             CREATE TABLE IF NOT EXISTS transaction_token_flows (
                 id              INTEGER PRIMARY KEY AUTOINCREMENT,
                 tx_hash         TEXT NOT NULL REFERENCES transactions(tx_hash),
+                address         TEXT NOT NULL,
                 token_address   TEXT NOT NULL,
                 token_symbol    TEXT,
                 decimals        INTEGER,
@@ -144,7 +147,7 @@ class MEVDatabase:
                 net_amount      TEXT,
                 usd_price       REAL,
                 usd_net         REAL,
-                UNIQUE(tx_hash, token_address)
+                UNIQUE(tx_hash, token_address, address)
             )
             ''')
 
@@ -191,6 +194,19 @@ class MEVDatabase:
             INSERT OR IGNORE INTO transactions (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         ''', transactions)
+        self.conn.commit()
+
+    def insert_transaction_flows(self, transaction_flows):
+        if not transaction_flows:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+                           INSERT OR REPLACE INTO transaction_token_flows 
+                           (tx_hash, address, token_address, token_symbol, decimals, raw_amount_in, raw_amount_out, amount_in, amount_out, 
+                            net_amount, usd_price, usd_net)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           ''', transaction_flows)
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
@@ -526,6 +542,19 @@ class MEVDatabase:
                 swap_id
             )
         )
+        self.conn.commit()
+
+    # Update all the transactions with the data aggregated from the flows. This updates notional and volume
+    # Only pass in rows with the order notional, volumne and tx_hash
+    def update_transaction_usd_values(self, rows):
+        if not rows:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+                           UPDATE transactions SET notational = ?, valume = ? WHERE tx_hash = ?
+                           ''', rows)
+
         self.conn.commit()
 
     # ==========================================
