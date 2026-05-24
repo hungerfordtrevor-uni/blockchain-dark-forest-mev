@@ -216,6 +216,26 @@ class TestRateParser(unittest.TestCase):
         self.assertAlmostEqual(creds.__rate_parser__("2419200/m"),     0.95)
         self.assertAlmostEqual(creds.__rate_parser__("2419200/month"), 0.95)
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_faster_unit_wins_cross_unit_comparison(self, mock_post, _mock_dotenv):
+        # Two keys with rates in different units — 3/s vs 30/min.
+        # 3/s = 2.85 effective, 30/min = 0.475 effective, so 3/s should win.
+        cross_unit_env = {
+            "URL_ALCHEMY": "https://eth-mainnet.g.alchemy.com/v2/",
+            "API_ALCHEMY": "slow-key,fast-key",
+            "RATE_ALCHEMY": "30/min,3/s",
+        }
+
+        # Both keys pass the connection test so only the sorting is being checked
+        mock_post.return_value = mock_rpc_success()
+
+        with patch.dict(os.environ, cross_unit_env, clear=False):
+            creds = Credentials()
+
+        # The 3/s key should be selected as the active credential
+        self.assertEqual(creds.api_key, "fast-key")
+
 
 if __name__ == "__main__":
     unittest.main()
