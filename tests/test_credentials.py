@@ -54,5 +54,26 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(creds.api_key, "test-api-key")
 
 
+    @patch("src.credentials.credentials.dotenv.load_dotenv")
+    @patch("src.credentials.credentials.requests.post")
+    def test_failed_http_status_drops_credential(self, mock_post, _mock_dotenv):
+        # Simulate a 401 Unauthorized response from the API endpoint.
+        # This is what happens when an API key is invalid or expired.
+        failed_response = MagicMock()
+        failed_response.status_code = 401
+
+        mock_post.return_value = failed_response
+
+        # assertRaises checks that the code inside the 'with' block raises
+        # the specified exception. If it doesn't raise, the test fails.
+        with patch.dict(os.environ, ENV, clear=False):
+            with self.assertRaises(ValueError) as ctx:
+                Credentials()
+
+        # Also verify the exact error message so we know it failed for the
+        # right reason (no valid credentials), not something unrelated.
+        self.assertEqual(str(ctx.exception), "There are no valid credentials to use")
+
+
 if __name__ == "__main__":
     unittest.main()
