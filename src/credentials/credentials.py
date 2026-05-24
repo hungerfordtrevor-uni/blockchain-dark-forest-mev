@@ -151,17 +151,17 @@ class Credentials():
 
         match period:
             case "s"|"sec"|"second":
-                return {"rate-limit": {"requests-per-second": int(speed) * key_capacity}}
+                return int(speed) * key_capacity
             case "min"|"minute":
-                return {"rate-limit": {"requests-per-second": int(speed) / 60 * key_capacity}}
+                return int(speed) / 60 * key_capacity
             case "h"|"hour":
-                return {"rate-limit": {"requests-per-second": int(speed) / 60 / 60 * key_capacity}}
+                return int(speed) / 60 / 60 * key_capacity
             case "d"|"day":
-                return {"rate-limit": {"requests-per-second": int(speed) / 24 / 60 / 60 * key_capacity}}
+                return int(speed) / 24 / 60 / 60 * key_capacity
             case "w"|"week":
-                return {"rate-limit": {"requests-per-second": int(speed) / 7 / 24 / 60 / 60 * key_capacity}}
+                return int(speed) / 7 / 24 / 60 / 60 * key_capacity
             case "m"|"month":
-                return {"rate-limit": {"requests-per-second": int(speed) / 28 / 24 / 60 / 60 * key_capacity}}
+                return int(speed) / 28 / 24 / 60 / 60 * key_capacity
 
     def __test_connection__(self, cred: dict) -> bool:
         """
