@@ -974,11 +974,85 @@ def fetch_and_store_swaps_for_block_range(
         normalise_transaction_swaps(tx_swaps)
     
     # Aggregate and escalate swap values to the transaction layer
+    # We are doing this on a transaction by transaction level, so create a list to accumulate all the db inserts / updates
+    pool_addresses = set(pool_cache.keys())
+    all_flow_rows: list[dict] = []
+    tx_usd_rows: list[tuple] = []
+
+    # Iterate through transactions again
     for tx_hash, tx_swaps in tx_groups.items():
+        # Build price anchors for each token. Do we need it accross transactions? Pass in the anchors and the 
+        # function just appends / updates if this becomes necessary. I assume this will give us a live updating
+        # price anchor that flows with transactions and keeps memory from past transactions.
         price_anchors = build_swap_price_anchors(tx_swaps)
-        tx_flows = compute_transaction_flows(tx_hash=tx_hash, transfer_logs=transfer_logs, swap_price_anchors=price_anchors, token_cache=token_cache, pool_addresses=set(pool_cache.keys()))
-        print(tx_flows)
-        conn.insert_transaction_flows(tx_flows)
+        tx_flows = compute_transaction_flows(
+            tx_hash=tx_hash,
+            transfer_logs=transfers_by_tx.get(tx_hash, []),
+            swap_price_anchors=price_anchors,
+            token_cache=token_cache,
+            pool_addresses=pool_addresses,
+        )
+
+        # Add flows to a total 
+        all_flow_rows.extend(tx_flows)
+
+        notionals = [s["normalised_usd_value"] for s in tx_swaps if s.get("normalised_usd_value") is not None]
+        value_usd_notional = max(notionals) if notionals else None
+        value_usd_volume = sum(notionals) if notionals else None
+
+        # A single swap is value-neutral by construction: amount_in's USD value
+        # equals amount_out's USD value at the swap moment. Profit only emerges
+        # when an address closes a loop across multiple swaps. Overwrite profit
+        # here to tidy data
+        if len(tx_swaps) == 1:
+            value_usd_profit = 0.0
+            value_usd_profit_address = None
+        else:
+            # Profit sums each address's net USD across all tokens, then picks
+            # the best-rewarded address. If an address moved any token we
+            # couldn't price (e.g. TRIBE in TRIBE->FEI->USDC where only the
+            # last leg is anchored), zero that address's profit out — the
+            # priced legs otherwise read as pure profit.
+
+            profit_by_address: dict[str, float] = {}
+            unpriced_movers: set[str] = set()         # This is token movements that are unpriced as there is no token value
+
+            # For each flow movement of the transaction (for this transaction)
+            for f in tx_flows:
+                addr = f["address"]
+
+                # If the net profit was not calculated
+                if f["usd_net"] is None:
+                    # If the raw amount in didn't equeal the row amount out.
+                    if int(f["raw_amount_in"]) != int(f["raw_amount_out"]):
+                        # There was a price movement, but we don't know what / how much. Add the address to the flag list
+                        unpriced_movers.add(addr)
+
+                    # Skip this address as there was no net value
+                    continue
+
+                # Add the value of this flow into the profit / loss of the address
+                profit_by_address[addr] = profit_by_address.get(addr, 0.0) + f["usd_net"]
+
+            # Null the net value of any addresses with unpriced movements. This will possibly lost some data, but will also reduce bad data.
+            for addr in unpriced_movers:
+                profit_by_address[addr] = 0.0
+
+            # If this address had profit
+            if profit_by_address:
+                # Get the address that profited, and by how much
+                value_usd_profit_address = max(profit_by_address, key=lambda a: profit_by_address[a])
+                value_usd_profit = profit_by_address[value_usd_profit_address]
+            else:
+                value_usd_profit = None
+                value_usd_profit_address = None
+
+        # Store the line item ready to be rolled up into the transactions table
+        tx_usd_rows.append((value_usd_notional, value_usd_volume, value_usd_profit, value_usd_profit_address, tx_hash))
+
+    # Load all flows and rolled up values into the db
+    conn.insert_transaction_flows(all_flow_rows)
+    conn.update_transaction_usd_values(tx_usd_rows)
 
     swap_rows = [
         (

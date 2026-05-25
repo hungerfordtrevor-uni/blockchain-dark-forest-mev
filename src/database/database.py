@@ -66,15 +66,17 @@ class MEVDatabase:
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS transactions (
-                tx_hash               TEXT     PRIMARY KEY,
-                block_number          INTEGER,
-                from_address          TEXT,
-                to_address            TEXT,
-                gas_used              INTEGER,
-                gas_price_gwei        REAL,
-                tx_index              INTEGER,
-                value_usd_notational  REAL,
-                value_usd_volumn      REAL,
+                tx_hash                   TEXT     PRIMARY KEY,
+                block_number              INTEGER,
+                from_address              TEXT,
+                to_address                TEXT,
+                gas_used                  INTEGER,
+                gas_price_gwei            REAL,
+                tx_index                  INTEGER,
+                value_usd_notional        REAL,
+                value_usd_volume          REAL,
+                value_usd_profit          REAL,
+                value_usd_profit_address  TEXT,
                 FOREIGN KEY (block_number) REFERENCES blocks (block_number) ON DELETE CASCADE
             )
         ''')
@@ -553,17 +555,25 @@ class MEVDatabase:
         )
         self.conn.commit()
 
-    # Update all the transactions with the data aggregated from the flows. This updates notional and volume
-    # Only pass in rows with the order notional, volumne and tx_hash
     def update_transaction_usd_values(self, rows):
+        """
+        Bulk-update transactions with the aggregated USD metrics.
+        Each row must be a tuple of (value_usd_notional, value_usd_volume,
+        value_usd_profit, value_usd_profit_address, tx_hash) — in that order
+        to match the SQL below.
+        """
         if not rows:
             return
 
         cursor = self.conn.cursor()
         cursor.executemany('''
-                           UPDATE transactions SET notational = ?, valume = ? WHERE tx_hash = ?
-                           ''', rows)
-
+            UPDATE transactions
+            SET value_usd_notional       = ?,
+                value_usd_volume         = ?,
+                value_usd_profit         = ?,
+                value_usd_profit_address = ?
+            WHERE tx_hash = ?
+        ''', rows)
         self.conn.commit()
 
     # ==========================================
