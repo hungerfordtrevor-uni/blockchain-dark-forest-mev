@@ -37,7 +37,7 @@ def build_swap_price_anchors(tx_swaps: list[dict]) -> dict[str, Decimal]:
     for swap in tx_swaps:
         # Read the normalised value. If it isn't there (no native or stable tokens), move on as this
         # swap cannot derive useful insights
-        usd_value = swap["normalised_usd_value"]
+        usd_value = swap.get("normalised_usd_value", None)
         if usd_value is None:
             continue
 

@@ -202,11 +202,20 @@ class MEVDatabase:
 
         cursor = self.conn.cursor()
         cursor.executemany('''
-                           INSERT OR REPLACE INTO transaction_token_flows 
-                           (tx_hash, address, token_address, token_symbol, decimals, raw_amount_in, raw_amount_out, amount_in, amount_out, 
-                            net_amount, usd_price, usd_net)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                           ''', transaction_flows)
+            INSERT OR REPLACE INTO transaction_token_flows
+                (tx_hash, token_address, token_symbol, decimals, address,
+                 raw_amount_in, raw_amount_out, amount_in, amount_out,
+                 net_amount, usd_price, usd_net)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', [
+            (
+                flow['tx_hash'], flow['token_address'], flow['token_symbol'], flow['decimals'],
+                flow['address'], flow['raw_amount_in'], flow['raw_amount_out'],
+                flow['amount_in'], flow['amount_out'], flow['net_amount'],
+                flow['usd_price'], flow['usd_net'],
+            )
+            for flow in transaction_flows
+        ])
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,

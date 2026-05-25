@@ -1,3 +1,4 @@
+from inspect import trace
 import time
 from typing import overload
 from ens.ens import HexBytes
@@ -697,6 +698,14 @@ def fetch_and_store_swaps_for_block_range(
     started_at = time.perf_counter()
     print_status(f"[*] Block(s) {range_label} fetching swap logs...")
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
+    print_status(f"[*] Block(s) {range_label} fetching transfer logs...")
+    transfer_logs, _ = fetch_swap_logs_for_block_range(
+        w3, start_block, end_block, {"ERC20": DEX_CONFIG["ERC20"]}
+    )
+    transfers_by_tx: dict[str, list] = {}
+    for tlog in transfer_logs:
+        th = hex_value(tlog.get("transactionHash", ""))
+        transfers_by_tx.setdefault(th, []).append(tlog)
     print_status(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
     total_swaps = 0
@@ -967,7 +976,9 @@ def fetch_and_store_swaps_for_block_range(
     # Aggregate and escalate swap values to the transaction layer
     for tx_hash, tx_swaps in tx_groups.items():
         price_anchors = build_swap_price_anchors(tx_swaps)
-        tx_flows = compute_transaction_flows(tx_hash=tx_hash, transfer_logs=swap_logs, swap_price_anchors=price_anchors, token_cache=token_cache, pool_addresses=set(pool_cache.keys()))
+        tx_flows = compute_transaction_flows(tx_hash=tx_hash, transfer_logs=transfer_logs, swap_price_anchors=price_anchors, token_cache=token_cache, pool_addresses=set(pool_cache.keys()))
+        print(tx_flows)
+        conn.insert_transaction_flows(tx_flows)
 
     swap_rows = [
         (
