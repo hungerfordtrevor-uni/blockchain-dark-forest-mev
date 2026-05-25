@@ -89,6 +89,7 @@ class SwapRecord(TypedDict):
     base_value_type: NotRequired[str|None]
     base_value_token: NotRequired[TokenReturn|None]
     base_value_role: NotRequired[str|None] 
+    normaisation_status: NotRequired[str|None]
 
 # This is the standard format for any parser. This opens up our model to being
 # extensible

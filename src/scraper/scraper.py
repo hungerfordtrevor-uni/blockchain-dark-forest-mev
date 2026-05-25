@@ -3,10 +3,11 @@ from typing import overload
 from ens.ens import HexBytes
 from eth_abi.abi import decode, encode
 from web3 import Web3
-from src.database import MEVDatabase
+from src.database import MEVDatabase, pool as Pool
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
+from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
@@ -399,9 +400,9 @@ def prefetch_pool_metadata(
     enabled_dex_config,
     stats,
 ):
-    pool_cache = {}
-    pool_metadata = {}
-    unknown_pool_protocols = {}
+    pool_cache: dict[str, Pool] = {}
+    pool_metadata: dict[str, dict] = {}
+    unknown_pool_protocols: dict[str, tuple] = {}
 
     for log in swap_logs:
         protocol, data = protocol_for_log(log, enabled_dex_config)
@@ -962,7 +963,11 @@ def fetch_and_store_swaps_for_block_range(
         tx_groups.setdefault(s['tx_hash'], []).append(s)
     for tx_swaps in tx_groups.values():
         normalise_transaction_swaps(tx_swaps)
-        # Aggregate and escalate swap values to the transaction layer
+    
+    # Aggregate and escalate swap values to the transaction layer
+    for tx_hash, tx_swaps in tx_groups.items():
+        price_anchors = build_swap_price_anchors(tx_swaps)
+        tx_flows = compute_transaction_flows(tx_hash=tx_hash, transfer_logs=swap_logs, swap_price_anchors=price_anchors, token_cache=token_cache, pool_addresses=set(pool_cache.keys()))
 
     swap_rows = [
         (
