@@ -1,0 +1,204 @@
+from collections import defaultdict
+from decimal import Decimal
+
+from src.dexConfig import DEX_CONFIG
+from src.dexConfig.classes import TokenReturn
+
+ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+
+# A swap's normalised price is only as good as the swap that produced it.
+# Stable-anchored swaps are exact, tx-inferred WETH prices are tight to the
+# block, and market-fallback prices may be seconds-to-minutes stale.
+ANCHOR_CONFIDENCE = {
+    "already_stable": 3,
+    "transaction_inference": 2,
+    "fallback_market_price": 1,
+}
+
+
+def build_swap_price_anchors(tx_swaps: list[dict]) -> dict[str, Decimal]:
+    """
+    Derive a per-tx map of token_address -> USD price from swap normalisation.
+
+    normalised_usd_value is the USD notional of the swap, so both legs can be
+    priced symmetrically:
+        price(token_in)  = normalised_usd_value / amount_in
+        price(token_out) = normalised_usd_value / amount_out
+
+    When the same token is anchored by multiple swaps in the tx, the highest-
+    confidence swap wins.
+
+    The return here is basically map[token_address_string]per_token_value
+    """
+    anchors: dict[str, Decimal] = {}
+    confidence: dict[str, int] = {}
+
+    # For each swap
+    for swap in tx_swaps:
+        # Read the normalised value. If it isn't there (no native or stable tokens), move on as this
+        # swap cannot derive useful insights
+        usd_value = swap.get("normalised_usd_value", None)
+        if usd_value is None:
+            continue
+
+        # Read confidencce in price. If it is an unknown status, ignore and move on
+        rank = ANCHOR_CONFIDENCE.get(swap["normalisation_status"], 0)
+        if rank == 0:
+            continue
+
+        # Convert price to decimal type
+        usd = Decimal(str(usd_value))
+
+        # For each token+value set (in value, out value)
+        for token_field, amount_field in (
+            ("token_in", "amount_in"),
+            ("token_out", "amount_out"),
+        ):
+            # Read values
+            token = swap[token_field]
+            amount = swap[amount_field]
+            # There was nothing here, move on
+            if token is None or amount is None:
+                continue
+            
+            # Attempt to convert (may be a bad value. Skip it if yes, it's incompatible)
+            try:
+                amount_dec = Decimal(str(amount))
+            except Exception:
+                continue
+            if amount_dec == 0:
+                continue
+
+            # Lower the address for confidence in consistency.
+            address = token["address"].lower()
+            # Determine if this price is more confident. Amount_in always stores (default
+            # when nothing is present is 0), so this is primarily checking the confidence of
+            # amount_out and any subsequent swaps of this token. Take the first, highest
+            # confidence token
+            if rank <= confidence.get(address, 0):
+                continue
+
+            # Anchor the price as the most accurate price for this address
+            anchors[address] = usd / amount_dec
+            # Store the confidence of this address, it will be used in subsequent runs.
+            confidence[address] = rank
+
+    return anchors
+
+
+def _topic_to_address(topic) -> str:
+    """
+    Helper function to extract an address from a topic. Expected to be called with
+    topic[1] or topic[2] for sender and receiver.
+    """
+    raw = topic.hex() if hasattr(topic, "hex") else topic
+    if raw.startswith("0x"):
+        raw = raw[2:]
+    return "0x" + raw[-40:].lower()
+
+
+def compute_transaction_flows(
+    tx_hash: str,
+    transfer_logs: list,
+    swap_price_anchors: dict[str, Decimal],
+    token_cache: dict[str, TokenReturn | None],
+    pool_addresses: set[str],
+) -> list[dict]:
+    """
+    Aggregate ERC-20 Transfer logs for a single transaction into per-address,
+    per-token net flow rows.
+
+    One row per (token, address) pair, where address is any non-pool,
+    non-zero participant that sent or received the token in the tx. usd_price
+    is set when the token appeared in a priced swap in the same tx.
+    """
+    # Read the kekkak from the global config
+    transfer_topic = DEX_CONFIG["ERC20"]["Keccak"]
+    # Initiate variables
+    raw_in: dict[tuple[str, str], int] = defaultdict(int)
+    raw_out: dict[tuple[str, str], int] = defaultdict(int)
+
+    # For each log event
+    for log in transfer_logs:
+        # Same as when we are scraping swaps, ignore anything where we won't have the desired data
+        topics = log.get("topics", [])
+        if len(topics) < 3:
+            continue
+
+        # Convert the topic event signature to a hex if it is hexBytes etc, else use itself (already converted)
+        sig = topics[0].hex() if hasattr(topics[0], "hex") else topics[0]
+        if sig != transfer_topic:
+            # Not and ERC20 event
+            continue
+
+        # Normalise address and read the from / to
+        token = log["address"].lower()
+        frm = _topic_to_address(topics[1])
+        to = _topic_to_address(topics[2])
+
+        # Read the data of the swap
+        data = log["data"]
+        # Convert transfer amount from hex to int
+        raw_data = data.hex() if hasattr(data, "hex") else data
+        try:
+            amount = int(raw_data, 16)
+        except (TypeError, ValueError):
+            continue
+
+        # Exclude all from and to addresses that are the zero address (mint/burn) or pool addresses (internal transfer)
+        # Then record that actual value in and out of user wallets. This is an accumuated total of token/value transfered
+        if frm != ZERO_ADDRESS and frm not in pool_addresses:
+            raw_out[(frm, token)] += amount
+        if to != ZERO_ADDRESS and to not in pool_addresses:
+            raw_in[(to, token)] += amount
+
+    # We should now have to total amount in, and out, for the transaction.
+    # Next, we need to build the flow of transactions (list of transactions which are []map[token_address_string]token_value)
+
+    flows: list[dict] = []
+    holder_token_pairs = set(raw_in.keys()) | set(raw_out.keys())
+
+    # For each address (from or to) and the token moved
+    for address, token in holder_token_pairs:
+        # Read the token symbol from the db
+        token_data = token_cache.get(token)
+        # If there is no token data, truncate the token address and use a default format. We probably
+        # don't care about it anyway
+        if token_data is None:
+            symbol = token[:8] + "…"
+            decimals = 18
+        else:
+            symbol = token_data["symbol"]
+            decimals = token_data["decimals"]
+
+        # Read the raw in and raw out of the token from that address
+        r_in = raw_in.get((address, token), 0)
+        r_out = raw_out.get((address, token), 0)
+
+        # Scale out the value
+        scale = Decimal(10 ** decimals)
+
+        # Convert the total in / out back to USD value
+        amount_in = Decimal(r_in) / scale
+        amount_out = Decimal(r_out) / scale
+        net = amount_in - amount_out
+        usd_price = swap_price_anchors.get(token)
+        usd_net = float(net * usd_price) if usd_price is not None else None
+
+        # Add this amount to the flow of tokens
+        flows.append({
+            "tx_hash": tx_hash,
+            "token_address": token,
+            "token_symbol": symbol,
+            "decimals": decimals,
+            "address": address,
+            "raw_amount_in": str(r_in),
+            "raw_amount_out": str(r_out),
+            "amount_in": str(amount_in),
+            "amount_out": str(amount_out),
+            "net_amount": str(net),
+            "usd_price": float(usd_price) if usd_price is not None else None,
+            "usd_net": usd_net,
+        })
+
+    return flows

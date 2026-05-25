@@ -1,12 +1,14 @@
+from inspect import trace
 import time
 from typing import overload
 from ens.ens import HexBytes
 from eth_abi.abi import decode, encode
 from web3 import Web3
-from src.database import MEVDatabase
+from src.database import MEVDatabase, pool as Pool
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
+from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
@@ -399,9 +401,9 @@ def prefetch_pool_metadata(
     enabled_dex_config,
     stats,
 ):
-    pool_cache = {}
-    pool_metadata = {}
-    unknown_pool_protocols = {}
+    pool_cache: dict[str, Pool] = {}
+    pool_metadata: dict[str, dict] = {}
+    unknown_pool_protocols: dict[str, tuple] = {}
 
     for log in swap_logs:
         protocol, data = protocol_for_log(log, enabled_dex_config)
@@ -696,8 +698,17 @@ def fetch_and_store_swaps_for_block_range(
     started_at = time.perf_counter()
     print_status(f"[*] Block(s) {range_label} fetching swap logs...")
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
+    print_status(f"[*] Block(s) {range_label} fetching transfer logs...")
+    transfer_logs, _ = fetch_swap_logs_for_block_range(
+        w3, start_block, end_block, {"ERC20": DEX_CONFIG["ERC20"]}
+    )
+    transfers_by_tx: dict[str, list] = {}
+    for tlog in transfer_logs:
+        th = hex_value(tlog.get("transactionHash", ""))
+        transfers_by_tx.setdefault(th, []).append(tlog)
     print_status(f"[*] Block(s) {range_label} enriching {len(swap_logs)} candidate swap logs...")
     swaps_found = 0
+    total_swaps = 0
     pending_swaps = []
     token_cache: dict[str, TokenReturn | None] = {}
     stats.update({
@@ -725,7 +736,7 @@ def fetch_and_store_swaps_for_block_range(
         "token_multicall_tokens": 0,
         "token_multicall_failures": 0,
         "pool_metadata_failures": 0,
-        "parse_failures": 0,
+        "parse_failures": 0
     })
     pool_cache, pool_metadata = prefetch_pool_metadata(
         w3,
@@ -961,6 +972,87 @@ def fetch_and_store_swaps_for_block_range(
         tx_groups.setdefault(s['tx_hash'], []).append(s)
     for tx_swaps in tx_groups.values():
         normalise_transaction_swaps(tx_swaps)
+    
+    # Aggregate and escalate swap values to the transaction layer
+    # We are doing this on a transaction by transaction level, so create a list to accumulate all the db inserts / updates
+    pool_addresses = set(pool_cache.keys())
+    all_flow_rows: list[dict] = []
+    tx_usd_rows: list[tuple] = []
+
+    # Iterate through transactions again
+    for tx_hash, tx_swaps in tx_groups.items():
+        # Build price anchors for each token. Do we need it accross transactions? Pass in the anchors and the 
+        # function just appends / updates if this becomes necessary. I assume this will give us a live updating
+        # price anchor that flows with transactions and keeps memory from past transactions.
+        price_anchors = build_swap_price_anchors(tx_swaps)
+        tx_flows = compute_transaction_flows(
+            tx_hash=tx_hash,
+            transfer_logs=transfers_by_tx.get(tx_hash, []),
+            swap_price_anchors=price_anchors,
+            token_cache=token_cache,
+            pool_addresses=pool_addresses,
+        )
+
+        # Add flows to a total 
+        all_flow_rows.extend(tx_flows)
+
+        notionals = [s["normalised_usd_value"] for s in tx_swaps if s.get("normalised_usd_value") is not None]
+        value_usd_notional = max(notionals) if notionals else None
+        value_usd_volume = sum(notionals) if notionals else None
+
+        # A single swap is value-neutral by construction: amount_in's USD value
+        # equals amount_out's USD value at the swap moment. Profit only emerges
+        # when an address closes a loop across multiple swaps. Overwrite profit
+        # here to tidy data
+        if len(tx_swaps) == 1:
+            value_usd_profit = 0.0
+            value_usd_profit_address = None
+        else:
+            # Profit sums each address's net USD across all tokens, then picks
+            # the best-rewarded address. If an address moved any token we
+            # couldn't price (e.g. TRIBE in TRIBE->FEI->USDC where only the
+            # last leg is anchored), zero that address's profit out — the
+            # priced legs otherwise read as pure profit.
+
+            profit_by_address: dict[str, float] = {}
+            unpriced_movers: set[str] = set()         # This is token movements that are unpriced as there is no token value
+
+            # For each flow movement of the transaction (for this transaction)
+            for f in tx_flows:
+                addr = f["address"]
+
+                # If the net profit was not calculated
+                if f["usd_net"] is None:
+                    # If the raw amount in didn't equeal the row amount out.
+                    if int(f["raw_amount_in"]) != int(f["raw_amount_out"]):
+                        # There was a price movement, but we don't know what / how much. Add the address to the flag list
+                        unpriced_movers.add(addr)
+
+                    # Skip this address as there was no net value
+                    continue
+
+                # Add the value of this flow into the profit / loss of the address
+                profit_by_address[addr] = profit_by_address.get(addr, 0.0) + f["usd_net"]
+
+            # Null the net value of any addresses with unpriced movements. This will possibly lost some data, but will also reduce bad data.
+            for addr in unpriced_movers:
+                profit_by_address[addr] = 0.0
+
+            # If this address had profit
+            if profit_by_address:
+                # Get the address that profited, and by how much
+                value_usd_profit_address = max(profit_by_address, key=lambda a: profit_by_address[a])
+                value_usd_profit = profit_by_address[value_usd_profit_address]
+            else:
+                value_usd_profit = None
+                value_usd_profit_address = None
+
+        # Store the line item ready to be rolled up into the transactions table
+        tx_usd_rows.append((value_usd_notional, value_usd_volume, value_usd_profit, value_usd_profit_address, tx_hash))
+
+    # Load all flows and rolled up values into the db
+    conn.insert_transaction_flows(all_flow_rows)
+    conn.update_transaction_usd_values(tx_usd_rows)
 
     swap_rows = [
         (
@@ -998,38 +1090,38 @@ def fetch_and_store_swaps_for_block_range(
     if swap_logs:
         print()
     print(
-        f"[*] Block(s) {range_label} swap logs: "
-        f"{stats['log_rpc_queries']} log RPC queries, "
-        f"{stats['candidate_logs']} candidate logs, "
-        f"{swaps_found} swaps stored, "
-        f"{stats['new_pools']} new pools, "
-        f"{stats['token_cache_misses']} token metadata misses, "
-        f"{stats['token_cache_hits']} token cache hits, "
-        f"{stats['pool_cache_hits']} pool cache hits, "
-        f"{stats['pool_multicall_pools']} multicall pools, "
-        f"{stats['pool_multicall_calls']} multicall reads, "
-        f"{stats['pool_multicall_failures']} multicall failures, "
-        f"{stats['factory_multicall_pools']} factory multicall pools, "
-        f"{stats['factory_multicall_calls']} factory multicall reads, "
-        f"{stats['factory_multicall_hits']} factory multicall hits, "
-        f"{stats['factory_multicall_misses']} factory fallback checks, "
-        f"{stats['factory_multicall_failures']} factory multicall failures, "
-        f"{stats['token_multicall_tokens']} multicall tokens, "
-        f"{stats['token_multicall_calls']} token multicall reads, "
-        f"{stats['token_multicall_failures']} token multicall failures, "
-        f"{stats['pool_metadata_failures']} pool metadata failures, "
-        f"{stats['parse_failures']} parse failures, "
-        f"{stats['log_query_failures']} log query failures, "
-        f"{elapsed_seconds:.2f}s "
-        f"(logs {stats['log_query_seconds']:.2f}s, "
-        f"pool db {stats['pool_db_seconds']:.2f}s, "
-        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, "
-        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, "
-        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, "
-        f"token multicall {stats['token_multicall_seconds']:.2f}s, "
-        f"tokens {stats['token_metadata_seconds']:.2f}s, "
-        f"parse {stats['parse_seconds']:.2f}s, "
-        f"insert {stats['insert_seconds']:.2f}s)."
+        f"[*] Block(s) {range_label} swap logs: \n"
+        f"{stats['log_rpc_queries']} log RPC queries, \n"
+        f"{stats['candidate_logs']} candidate logs, \n"
+        f"{swaps_found} swaps stored, \n"
+        f"{stats['new_pools']} new pools, \n"
+        f"{stats['token_cache_misses']} token metadata misses, \n"
+        f"{stats['token_cache_hits']} token cache hits, \n"
+        f"{stats['pool_cache_hits']} pool cache hits, \n"
+        f"{stats['pool_multicall_pools']} multicall pools, \n"
+        f"{stats['pool_multicall_calls']} multicall reads, \n"
+        f"{stats['pool_multicall_failures']} multicall failures, \n"
+        f"{stats['factory_multicall_pools']} factory multicall pools, \n"
+        f"{stats['factory_multicall_calls']} factory multicall reads, \n"
+        f"{stats['factory_multicall_hits']} factory multicall hits, \n"
+        f"{stats['factory_multicall_misses']} factory fallback checks, \n"
+        f"{stats['factory_multicall_failures']} factory multicall failures, \n"
+        f"{stats['token_multicall_tokens']} multicall tokens, \n"
+        f"{stats['token_multicall_calls']} token multicall reads, \n"
+        f"{stats['token_multicall_failures']} token multicall failures, \n"
+        f"{stats['pool_metadata_failures']} pool metadata failures, \n"
+        f"{stats['parse_failures']} parse failures, \n"
+        f"{stats['log_query_failures']} log query failures, \n"
+        f"{elapsed_seconds:.2f}s \n"
+        f"(logs {stats['log_query_seconds']:.2f}s, \n"
+        f"pool db {stats['pool_db_seconds']:.2f}s, \n"
+        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, \n"
+        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, \n"
+        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, \n"
+        f"token multicall {stats['token_multicall_seconds']:.2f}s, \n"
+        f"tokens {stats['token_metadata_seconds']:.2f}s, \n"
+        f"parse {stats['parse_seconds']:.2f}s, \n"
+        f"insert {stats['insert_seconds']:.2f}s).\n"
     )
     return swaps_found
 

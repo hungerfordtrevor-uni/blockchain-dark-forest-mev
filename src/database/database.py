@@ -66,13 +66,17 @@ class MEVDatabase:
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS transactions (
-                tx_hash TEXT PRIMARY KEY,
-                block_number INTEGER,
-                from_address TEXT,
-                to_address TEXT,
-                gas_used INTEGER,
-                gas_price_gwei REAL,
-                tx_index INTEGER,
+                tx_hash                   TEXT     PRIMARY KEY,
+                block_number              INTEGER,
+                from_address              TEXT,
+                to_address                TEXT,
+                gas_used                  INTEGER,
+                gas_price_gwei            REAL,
+                tx_index                  INTEGER,
+                value_usd_notional        REAL,
+                value_usd_volume          REAL,
+                value_usd_profit          REAL,
+                value_usd_profit_address  TEXT,
                 FOREIGN KEY (block_number) REFERENCES blocks (block_number) ON DELETE CASCADE
             )
         ''')
@@ -129,6 +133,26 @@ class MEVDatabase:
             )
         ''')
 
+        # This table will be used to aggregate the total tokens in / out by token by transaction
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS transaction_token_flows (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                tx_hash         TEXT NOT NULL REFERENCES transactions(tx_hash),
+                address         TEXT NOT NULL,
+                token_address   TEXT NOT NULL,
+                token_symbol    TEXT,
+                decimals        INTEGER,
+                raw_amount_in   TEXT,
+                raw_amount_out  TEXT,
+                amount_in       TEXT,
+                amount_out      TEXT,
+                net_amount      TEXT,
+                usd_price       REAL,
+                usd_net         REAL,
+                UNIQUE(tx_hash, token_address, address)
+            )
+            ''')
+
         conn.commit()
         return conn
 
@@ -172,6 +196,28 @@ class MEVDatabase:
             INSERT OR IGNORE INTO transactions (tx_hash, block_number, from_address, to_address, gas_used, gas_price_gwei, tx_index)
             VALUES (?, ?, ?, ?, ?, ?, ?)
         ''', transactions)
+        self.conn.commit()
+
+    def insert_transaction_flows(self, transaction_flows):
+        if not transaction_flows:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+            INSERT OR REPLACE INTO transaction_token_flows
+                (tx_hash, token_address, token_symbol, decimals, address,
+                 raw_amount_in, raw_amount_out, amount_in, amount_out,
+                 net_amount, usd_price, usd_net)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', [
+            (
+                flow['tx_hash'], flow['token_address'], flow['token_symbol'], flow['decimals'],
+                flow['address'], flow['raw_amount_in'], flow['raw_amount_out'],
+                flow['amount_in'], flow['amount_out'], flow['net_amount'],
+                flow['usd_price'], flow['usd_net'],
+            )
+            for flow in transaction_flows
+        ])
         self.conn.commit()
 
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
@@ -507,6 +553,27 @@ class MEVDatabase:
                 swap_id
             )
         )
+        self.conn.commit()
+
+    def update_transaction_usd_values(self, rows):
+        """
+        Bulk-update transactions with the aggregated USD metrics.
+        Each row must be a tuple of (value_usd_notional, value_usd_volume,
+        value_usd_profit, value_usd_profit_address, tx_hash) — in that order
+        to match the SQL below.
+        """
+        if not rows:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+            UPDATE transactions
+            SET value_usd_notional       = ?,
+                value_usd_volume         = ?,
+                value_usd_profit         = ?,
+                value_usd_profit_address = ?
+            WHERE tx_hash = ?
+        ''', rows)
         self.conn.commit()
 
     # ==========================================
