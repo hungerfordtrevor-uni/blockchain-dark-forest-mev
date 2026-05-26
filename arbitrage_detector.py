@@ -70,7 +70,56 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
     Loads all swaps from the database, checks every transaction for arbitrage,
     and returns a DataFrame of detected arbitrage events.
     """
-    pass
+    print("[*] Connecting to MEV database...")
+    conn = sqlite3.connect(db_path)
+
+    # Pull every recorded swap out of the database.
+    # Each row is one individual token exchange
+    # We sort by block number first (oldest block first), then by swap_index
+    # so the steps within each transaction are in the right order.
+    query = """
+        SELECT swap_id, tx_hash, block_number, swap_index, sender, token_in, token_out, base_value, base_value_type
+        FROM swaps
+        ORDER BY block_number ASC, swap_index ASC
+    """
+    df = pd.read_sql_query(query, conn)
+    conn.close()
+
+    print(f"[*] Loaded {len(df)} swaps. Scanning transactions for arbitrage...")
+
+    # This list will collect any arbitrage we find — one entry per suspicious transaction
+    results = []
+
+    # Group all the swaps by their transaction hash (tx_hash).
+    # We group as arbitrage happens entirely within ONE transaction (I think? TH)
+    grouped = df.groupby('tx_hash')
+
+    # Go through each transaction one at a time and check if its swaps look like arbitrage
+    for tx_hash, group in grouped:
+        result = detect_arbitrage_in_transaction(group)
+
+        # detect_arbitrage_in_transaction returns None if it's not arbitrage,
+        # or a result dict if it is — only keep the hits
+        if result is not None:
+            results.append(result)
+
+    # Turn the list of results into a proper table (DataFrame).
+    # If nothing was found, return an empty table with the correct column names
+    # so the rest of the code doesn't break expecting those columns.
+    results_df = pd.DataFrame(results, columns=OUTPUT_COLUMNS) if results else pd.DataFrame(columns=OUTPUT_COLUMNS)
+
+    if results_df.empty:
+        print("[✓] Scan complete. No arbitrage detected in this dataset.")
+    else:
+        print(f"[!] ALERT: Detected {len(results_df)} potential arbitrage transactions!\n")
+        print(results_df.to_string(index=False))
+
+        # If the user passed --export-csv on the command line, save the results to a file
+        if export_csv:
+            print("\n[*] Exporting results to CSV...")
+            export_to_csv(results_df)
+
+    return results_df
 
 
 if __name__ == "__main__":
