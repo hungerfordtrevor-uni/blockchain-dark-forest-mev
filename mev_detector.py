@@ -274,7 +274,7 @@ def main():
         print("[+] Finished processing requested date range.")
 
     print("\n[*] Running sandwich attack detection...")
-    detect_sandwich_attacks()
+    detect_sandwich_attacks(export_csv=args.export_csv)
 
 if __name__ == "__main__":
     main()

@@ -24,7 +24,7 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
     return filename
 
 
-def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
+def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = False) -> pd.DataFrame:
     """
     Scans the local SQLite database for potential MEV sandwich attacks.
     Identifies directional squeeze patterns by tracking explicit token flows
@@ -104,8 +104,9 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
             f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
         print(results_df.to_string(index=False))
 
-        print("\n[*] Exporting results to CSV...")
-        export_to_csv(results_df)
+        if export_csv:
+            print("\n[*] Exporting results to CSV...")
+            export_to_csv(results_df)
 
     return results_df
 
