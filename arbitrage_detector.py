@@ -71,23 +71,30 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
 
     # If we got here, the swaps form a clean closed loop.
 
-    # Before calculating profit, make sure every swap has a base_value recorded.
-    # Some swaps come back from the blockchain with NULL values — if any are missing
-    # we can't do the maths reliably, so we skip this transaction entirely.
-    if swaps['base_value'].isnull().any():
+    # Before calculating profit, we only need the FIRST and LAST swap to have a value.
+    # Middle swaps often come back from the blockchain with NULL values — that's fine
+    # because we never use them in the profit maths. We only compare what went in
+    # (first swap) vs what came out (last swap).
+    first_swap = swaps.iloc[0]
+    last_swap  = swaps.iloc[-1]
+
+    if pd.isnull(first_swap['base_value']) or pd.isnull(last_swap['base_value']):
         return None
 
-    # Also check that all swaps are measured in the same unit (e.g. all "native" = ETH).
-    value_types = swaps['base_value_type'].dropna().unique()
-    if len(value_types) != 1:
+    # Also check that the first and last swap are measured in the same unit.
+    # e.g. both "native" (ETH) or both "stable" (USD). Comparing different units
+    # would give a meaningless profit number.
+    if pd.isnull(first_swap['base_value_type']) or pd.isnull(last_swap['base_value_type']):
         return None
-    token_type = value_types[0]
+
+    if first_swap['base_value_type'] != last_swap['base_value_type']:
+        return None
+
+    token_type = first_swap['base_value_type']
 
     # Calculate profit: how much more did the bot get out vs what it put in?
-    # The first swap's base_value is what went in; the last swap's is what came out.
-    # A positive number means the bot made money. Zero or negative = not arbitrage.
     # base_value comes out of SQLite as a string, so we convert to float first.
-    profit = float(swaps.iloc[-1]['base_value']) - float(swaps.iloc[0]['base_value'])
+    profit = float(last_swap['base_value']) - float(first_swap['base_value'])
 
     if profit <= 0:
         return None
