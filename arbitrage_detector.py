@@ -69,17 +69,38 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
         return None
 
     # If we got here, the swaps form a clean closed loop.
-    # returning what we know so far so we can see what's being detected.
-    # profit_usd and token_type will be filled in properly in the next chunk.
+
+    # Before calculating profit, make sure every swap has a base_value recorded.
+    # Some swaps come back from the blockchain with NULL values — if any are missing
+    # we can't do the maths reliably, so we skip this transaction entirely.
+    if swaps['base_value'].isnull().any():
+        return None
+
+    # Also check that all swaps are measured in the same unit (e.g. all "native" = ETH).
+    value_types = swaps['base_value_type'].dropna().unique()
+    if len(value_types) != 1:
+        return None
+    token_type = value_types[0]
+
+    # Calculate profit: how much more did the bot get out vs what it put in?
+    # The first swap's base_value is what went in; the last swap's is what came out.
+    # A positive number means the bot made money. Zero or negative = not arbitrage.
+    # base_value comes out of SQLite as a string, so we convert to float first.
+    profit = float(swaps.iloc[-1]['base_value']) - float(swaps.iloc[0]['base_value'])
+
+    if profit <= 0:
+        return None
+
+    # Build the final result with everything filled in
     return {
-        'tx_hash':    swaps.iloc[0]['tx_hash'],
+        'tx_hash':      swaps.iloc[0]['tx_hash'],
         'block_number': swaps.iloc[0]['block_number'],
-        'sender':     swaps.iloc[0]['sender'],
-        'path':       ' -> '.join(str(t)[:6] for t in token_path),  # short version e.g. "0xC02a -> 0xA0b8 -> 0xC02a"
-        'num_hops':   len(swaps),
-        'profit_usd': None,   # not calculated yet
-        'token_type': None,   # not calculated yet
-        'pattern':    f'{len(swaps)}-hop loop',
+        'sender':       swaps.iloc[0]['sender'],
+        'path':         ' -> '.join(str(t)[:6] for t in token_path),
+        'num_hops':     len(swaps),
+        'profit_usd':   round(profit, 6),
+        'token_type':   token_type,
+        'pattern':      f'{len(swaps)}-hop loop',
     }
 
 
