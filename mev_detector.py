@@ -273,15 +273,8 @@ def main():
     if processed_blocks:
         print("[+] Finished processing requested date range.")
 
-    # Check database for date range
-
-    # If not complete / missing, request data for date range
-
-    # conduct MEV detection (should return pandas dataframes)
-
-    # convert dataframes to visualizations
-
-    # if --export-csv flag passed in, also export to csv
+    print("\n[*] Running sandwich attack detection...")
+    detect_sandwich_attacks()
 
 if __name__ == "__main__":
     main()
