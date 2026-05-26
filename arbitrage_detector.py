@@ -2,6 +2,7 @@ import sqlite3
 import pandas as pd
 import os
 from datetime import datetime
+from src.database.database import MEVDatabase
 
 OUTPUT_COLUMNS = [
     'tx_hash',
@@ -91,10 +92,10 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
     if profit <= 0:
         return None
 
-    # Build the final result with everything filled in
+    # Build the final result with everything filled in.
     return {
         'tx_hash':      swaps.iloc[0]['tx_hash'],
-        'block_number': swaps.iloc[0]['block_number'],
+        'block_number': int(swaps.iloc[0]['block_number']),
         'sender':       swaps.iloc[0]['sender'],
         'path':         ' -> '.join(str(t)[:6] for t in token_path),
         'num_hops':     len(swaps),
@@ -153,7 +154,16 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
         print(f"[!] ALERT: Detected {len(results_df)} potential arbitrage transactions!\n")
         print(results_df.to_string(index=False))
 
-        # If the user passed --export-csv on the command line, save the results to a file
+        # Save results to the database so visualisations can query them later.
+        # We open a fresh MEVDatabase connection here — it creates the
+        # arbitrage_events table automatically if it doesn't exist yet.
+        print("\n[*] Saving results to database...")
+        db = MEVDatabase(db_path)
+        db.insert_arbitrage_events(results)
+        db.close()
+        print(f"[✓] {len(results)} arbitrage event(s) saved to database.")
+
+        # If the user passed --export-csv on the command line, save the results to a file too
         if export_csv:
             print("\n[*] Exporting results to CSV...")
             export_to_csv(results_df)
