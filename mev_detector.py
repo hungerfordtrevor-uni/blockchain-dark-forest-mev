@@ -10,6 +10,7 @@ import src.scraper as sc
 from src.parsers.date_parsers import parse_date
 from web3 import Web3
 from src.credentials import Credentials
+from sandwich_detector import detect_sandwich_attacks
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -212,8 +213,8 @@ def main():
     print(f"Refresh data: {'Yes' if args.refresh_data else 'No'}")
     print(f"Max blocks: {args.max_blocks if args.max_blocks is not None else 'All'}")
 
-    print("\n[ :) ] CLI arguments parsed successfully.")
-    print("[ :| ] Data extraction and analysis will be triggered in later sprints.\n")
+    print("\n[*] CLI arguments parsed successfully.")
+    print("[*] Starting data extraction and analysis...\n")
 
     # Load the database
     conn = db.MEVDatabase()
@@ -238,7 +239,6 @@ def main():
         return
 
     latest_block = w3.eth.block_number
-    print(f"Latest block: {latest_block}")
 
     # Convert the chosen dates into Unix timestamps
     start_timestamp = int(start_date.timestamp())
@@ -249,8 +249,9 @@ def main():
     start_block = sc.get_block_by_timestamp(w3, start_timestamp)
     end_block = sc.get_block_by_timestamp(w3, end_timestamp)
 
+    lag = latest_block - end_block
     print(f"[*] Start block: {start_block}")
-    print(f"[*] End block:   {end_block}")
+    print(f"[*] End block:   {end_block} ({lag:,} blocks behind chain tip)")
 
     if start_block > end_block:
         print("[!] Start block is after end block. Nothing to process.")
@@ -272,15 +273,8 @@ def main():
     if processed_blocks:
         print("[+] Finished processing requested date range.")
 
-    # Check database for date range
-
-    # If not complete / missing, request data for date range
-
-    # conduct MEV detection (should return pandas dataframes)
-
-    # convert dataframes to visualizations
-
-    # if --export-csv flag passed in, also export to csv
+    print("\n[*] Running sandwich attack detection...")
+    detect_sandwich_attacks(export_csv=args.export_csv)
 
 if __name__ == "__main__":
     main()
