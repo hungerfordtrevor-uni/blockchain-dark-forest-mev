@@ -10,7 +10,6 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
     Creates the output directory if it does not exist.
     """
     if df.empty:
-        print("[*] Export skipped: No data provided.")
         return ""
 
     os.makedirs(output_dir, exist_ok=True)
@@ -19,7 +18,6 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
     filename = f"{output_dir}/sandwich_attacks_{timestamp}.csv"
 
     df.to_csv(filename, index=False)
-    print(f"[✓] Export successful: {len(df)} records saved to {filename}")
 
     return filename
 
@@ -30,7 +28,6 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
     Identifies directional squeeze patterns by tracking explicit token flows
     (Token A -> Token B -> Token A) within a single block and liquidity pool.
     """
-    print("[*] Connecting to MEV database...")
     conn = sqlite3.connect(db_path)
 
     # Refactored query to use token_in/token_out and swap_index
@@ -41,8 +38,6 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
     """
     df = pd.read_sql_query(query, conn)
     conn.close()
-
-    print(f"[*] Loaded {len(df)} swaps. Analyzing transaction sequences...")
 
     attacks = []
     grouped = df.groupby(['block_number', 'pair_address'])
@@ -83,6 +78,7 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
                     # Ensure uniform base values to prevent pricing calculation errors
                     if s1['base_value_type'] == s2['base_value_type'] == s3['base_value_type'] and pd.notna(s1['base_value_type']):
 
+                        # We found an attack, append it to our list but DO NOT print to the console
                         attacks.append({
                             'block_number': block,
                             'pair_address': pair,
@@ -95,18 +91,11 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
                             'pattern': f"{str(attacker_frontrun_in)[:4]}->{str(attacker_frontrun_out)[:4]} squeeze"
                         })
 
+    # Convert the findings to a dataframe and return it silently
     results_df = pd.DataFrame(attacks)
 
-    if results_df.empty:
-        print("[✓] Scan complete. No clean sandwich attacks detected in this dataset.")
-    else:
-        print(
-            f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
-        print(results_df.to_string(index=False))
-
-        if export_csv:
-            print("\n[*] Exporting results to CSV...")
-            export_to_csv(results_df)
+    if not results_df.empty and export_csv:
+        export_to_csv(results_df)
 
     return results_df
 
