@@ -62,7 +62,25 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
     # Example: ['WETH', 'USDC', 'WETH']
     token_path = list(swaps['token_in']) + [swaps.iloc[-1]['token_out']]
 
-    return None  # loop detection and profit calculation added in later chunks
+    # THE KEY ARBITRAGE CHECK: did the bot end up with the same token it started with?
+    # token_path[0] is the token the bot put IN at the very start.
+    # token_path[-1] is the token the bot got OUT at the very end.
+    if token_path[0] != token_path[-1]:
+        return None
+
+    # If we got here, the swaps form a clean closed loop.
+    # returning what we know so far so we can see what's being detected.
+    # profit_usd and token_type will be filled in properly in the next chunk.
+    return {
+        'tx_hash':    swaps.iloc[0]['tx_hash'],
+        'block_number': swaps.iloc[0]['block_number'],
+        'sender':     swaps.iloc[0]['sender'],
+        'path':       ' -> '.join(str(t)[:6] for t in token_path),  # short version e.g. "0xC02a -> 0xA0b8 -> 0xC02a"
+        'num_hops':   len(swaps),
+        'profit_usd': None,   # not calculated yet
+        'token_type': None,   # not calculated yet
+        'pattern':    f'{len(swaps)}-hop loop',
+    }
 
 
 def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> pd.DataFrame:
