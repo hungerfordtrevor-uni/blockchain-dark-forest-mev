@@ -11,6 +11,7 @@ from src.parsers.date_parsers import parse_date
 from web3 import Web3
 from src.credentials import Credentials
 from sandwich_detector import detect_sandwich_attacks
+from arbitrage_detector import detect_arbitrage
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -275,6 +276,9 @@ def main():
 
     print("\n[*] Running sandwich attack detection...")
     detect_sandwich_attacks(export_csv=args.export_csv)
+
+    print("\n[*] Running arbitrage detection...")
+    detect_arbitrage(export_csv=args.export_csv)
 
 if __name__ == "__main__":
     main()

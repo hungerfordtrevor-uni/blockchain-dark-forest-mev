@@ -133,6 +133,23 @@ class MEVDatabase:
             )
         ''')
 
+        # Stores confirmed arbitrage events detected by the arbitrage detector.
+        # One row per transaction — if the same transaction is detected again
+        # (e.g. overlapping date ranges re-run), INSERT OR REPLACE updates it in place.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS arbitrage_events (
+                tx_hash      TEXT PRIMARY KEY,
+                block_number INTEGER,
+                sender       TEXT,
+                path         TEXT,
+                num_hops     INTEGER,
+                profit_usd   REAL,
+                token_type   TEXT,
+                pattern      TEXT,
+                FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
+            )
+        ''')
+
         # This table will be used to aggregate the total tokens in / out by token by transaction
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS transaction_token_flows (
@@ -258,6 +275,27 @@ class MEVDatabase:
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', swaps)
+        self.conn.commit()
+
+    def insert_arbitrage_events(self, events: list[dict]):
+        """
+        Saves a list of detected arbitrage events to the database.
+        If the same transaction was already saved (e.g. from a previous run
+        on overlapping dates), the existing row is replaced with the new data.
+        """
+        if not events:
+            return
+
+        cursor = self.conn.cursor()
+        cursor.executemany('''
+            INSERT OR REPLACE INTO arbitrage_events
+                (tx_hash, block_number, sender, path, num_hops, profit_usd, token_type, pattern)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ''', [
+            (e['tx_hash'], e['block_number'], e['sender'], e['path'],
+             e['num_hops'], e['profit_usd'], e['token_type'], e['pattern'])
+            for e in events
+        ])
         self.conn.commit()
 
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
