@@ -6,6 +6,7 @@ from src.database.database import MEVDatabase
 
 OUTPUT_COLUMNS = [
     'tx_hash',
+    'loop_index',
     'block_number',
     'sender',
     'path',
@@ -36,54 +37,23 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
     return filename
 
 
-def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
+def _build_loop_result(swaps: pd.DataFrame, loop_index: int) -> dict | None:
     """
-    Examines the swaps from a single transaction and returns a result dict
-    if they form a profitable round-trip loop, otherwise returns None.
+    Given the swaps that make up ONE complete round-trip loop, calculate the profit
+    and package everything into a result dict. Returns None if the data is too
+    incomplete to measure profit (e.g. missing price info).
     """
-    # We need at least 2 swaps to make a round trip — a single swap can't be arbitrage
-    if len(swaps_df) < 2:
-        return None
-
-    # Put the swaps in the order they actually happened inside the transaction.
-    # swap_index is like the step number: step 1, step 2, step 3...
-    swaps = swaps_df.sort_values('swap_index').reset_index(drop=True)
-
-    # Walk through each consecutive pair of swaps and check they connect.
-    # the tooken coming OUT of step 1 must be the same token going IN to step 2.
-    # bail out if not
-    for i in range(len(swaps) - 1):
-        if swaps.iloc[i]['token_out'] != swaps.iloc[i + 1]['token_in']:
-            # The chain is broken — these swaps don't form a clean path
-            return None
-
-    # Build the full token route as a readable list.
-    # We take the "token_in" from every swap, then tack on the final "token_out"
-    # at the end so the list shows the complete journey.
-    # Example: ['WETH', 'USDC', 'WETH']
-    token_path = list(swaps['token_in']) + [swaps.iloc[-1]['token_out']]
-
-    # THE KEY ARBITRAGE CHECK: did the bot end up with the same token it started with?
-    # token_path[0] is the token the bot put IN at the very start.
-    # token_path[-1] is the token the bot got OUT at the very end.
-    if token_path[0] != token_path[-1]:
-        return None
-
-    # If we got here, the swaps form a clean closed loop.
-
-    # Before calculating profit, we only need the FIRST and LAST swap to have a value.
-    # Middle swaps often come back from the blockchain with NULL values — that's fine
-    # because we never use them in the profit maths. We only compare what went in
-    # (first swap) vs what came out (last swap).
     first_swap = swaps.iloc[0]
     last_swap  = swaps.iloc[-1]
 
+    # We can only measure profit if the first AND last swap have a dollar/ETH value.
+    # Middle swaps often come back from the blockchain with NULL values — that's fine
+    # because we only need the entry price (first swap) and exit price (last swap).
     if pd.isnull(first_swap['base_value']) or pd.isnull(last_swap['base_value']):
         return None
 
-    # Also check that the first and last swap are measured in the same unit.
-    # e.g. both "native" (ETH) or both "stable" (USD). Comparing different units
-    # would give a meaningless profit number.
+    # Also make sure both values are in the same unit (e.g. both USD or both ETH).
+    # Mixing units would produce a nonsense profit figure.
     if pd.isnull(first_swap['base_value_type']) or pd.isnull(last_swap['base_value_type']):
         return None
 
@@ -92,16 +62,22 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
 
     token_type = first_swap['base_value_type']
 
-    # Calculate profit: how much more did the bot get out vs what it put in?
-    # base_value comes out of SQLite as a string, so we convert to float first.
+    # Profit = what came out at the end minus what went in at the start.
+    # base_value comes out of SQLite as a string, so convert to float first.
     profit = float(last_swap['base_value']) - float(first_swap['base_value'])
 
+    # We only care about loops that actually made money — skip losers.
     if profit <= 0:
         return None
 
-    # Build the final result with everything filled in.
+    # Build the token path as a readable string, e.g. "WETH -> USDC -> WETH".
+    # We take the "token_in" from every swap, then tack the final "token_out" on
+    # the end so the full round-trip is visible.
+    token_path = list(swaps['token_in']) + [swaps.iloc[-1]['token_out']]
+
     return {
         'tx_hash':      swaps.iloc[0]['tx_hash'],
+        'loop_index':   loop_index,
         'block_number': int(swaps.iloc[0]['block_number']),
         'sender':       swaps.iloc[0]['sender'],
         'path':         ' -> '.join(str(t)[:6] for t in token_path),
@@ -110,6 +86,64 @@ def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> dict | None:
         'token_type':   token_type,
         'pattern':      f'{len(swaps)}-hop loop',
     }
+
+
+def detect_arbitrage_in_transaction(swaps_df: pd.DataFrame) -> list[dict]:
+    """
+    Examines the swaps from a single transaction and returns a list of profitable
+    round-trip loops found inside it.  A transaction can contain more than one loop
+    (e.g. a bot running two separate 3-hop arbitrages back-to-back in one tx), so
+    we scan the whole swap sequence rather than stopping at the first loop.
+    Returns an empty list if no profitable loops are found.
+    """
+    # We need at least 2 swaps to make a round trip — one swap alone can't be arbitrage.
+    if len(swaps_df) < 2:
+        return []
+
+    # Sort swaps into execution order. swap_index is like a step number: 1, 2, 3...
+    swaps = swaps_df.sort_values('swap_index').reset_index(drop=True)
+
+    results   = []
+    loop_index = 0   # counts how many loops we've found so far in this transaction
+    pos       = 0    # points to the first swap of the loop we're currently looking for
+
+    while pos < len(swaps):
+        # The token the bot starts this loop with — we're looking for a swap that
+        # returns this same token to close the circle.
+        start_token = swaps.iloc[pos]['token_in']
+        found_loop  = False
+
+        # Walk forward swap-by-swap, trying to find where this loop closes.
+        for end in range(pos, len(swaps)):
+
+            # For every swap after the first one in this candidate loop, check that
+            # the previous swap's OUTPUT token matches this swap's INPUT token.
+            # If the chain is broken at any point, we can't form a valid loop — stop.
+            if end > pos:
+                if swaps.iloc[end - 1]['token_out'] != swaps.iloc[end]['token_in']:
+                    return results  # broken chain means no further loops are possible
+
+            # Check if THIS swap's output token matches the token we started with.
+            # If yes, the loop has closed — we found a complete round trip.
+            if swaps.iloc[end]['token_out'] == start_token:
+                loop_swaps = swaps.iloc[pos:end + 1]
+                result = _build_loop_result(loop_swaps, loop_index)
+
+                # _build_loop_result returns None if price data is missing or profit <= 0
+                if result is not None:
+                    results.append(result)
+                    loop_index += 1
+
+                # Either way, the loop is closed — move past it and look for the next one.
+                pos = end + 1
+                found_loop = True
+                break  # exit the inner for-loop; the while loop will start the next search
+
+        if not found_loop:
+            # We reached the end of the swap list without closing a loop — stop searching.
+            break
+
+    return results
 
 
 def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> pd.DataFrame:
@@ -141,14 +175,12 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
     # We group as arbitrage happens entirely within ONE transaction (I think? TH)
     grouped = df.groupby('tx_hash')
 
-    # Go through each transaction one at a time and check if its swaps look like arbitrage
+    # Go through each transaction one at a time and check if its swaps look like arbitrage.
+    # detect_arbitrage_in_transaction now returns a LIST — one entry per loop found.
+    # A single transaction can contain multiple back-to-back loops, so we extend (not append).
     for tx_hash, group in grouped:
-        result = detect_arbitrage_in_transaction(group)
-
-        # detect_arbitrage_in_transaction returns None if it's not arbitrage,
-        # or a result dict if it is — only keep the hits
-        if result is not None:
-            results.append(result)
+        loop_results = detect_arbitrage_in_transaction(group)
+        results.extend(loop_results)
 
     # Turn the list of results into a proper table (DataFrame).
     # If nothing was found, return an empty table with the correct column names
