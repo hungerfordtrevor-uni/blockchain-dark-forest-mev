@@ -91,6 +91,13 @@ def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
 
   <div class="controls">
     <div class="ctrl-group">
+      <label for="sort-filter">Show:</label>
+      <select id="sort-filter" onchange="applyFilter()">
+        <option value="profit">Top 10 Profit</option>
+        <option value="loss">Top 10 Loss</option>
+      </select>
+    </div>
+    <div class="ctrl-group">
       <label for="hop-filter">Hops:</label>
       <select id="hop-filter" onchange="applyFilter()">
         {hop_options}
@@ -118,16 +125,23 @@ def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
     const EVENTS = {events_js};
 
     function applyFilter() {{
+      const sortVal = document.getElementById('sort-filter').value;
       const hopVal  = document.getElementById('hop-filter').value;
       const fromVal = document.getElementById('date-from').value;
       const toVal   = document.getElementById('date-to').value;
 
       // Convert date strings (YYYY-MM-DD) to Unix timestamps for comparison.
-      // "from" starts at midnight, "to" ends at end of day — both in UTC.
       const fromTs = fromVal ? new Date(fromVal + 'T00:00:00Z').getTime() / 1000 : null;
       const toTs   = toVal   ? new Date(toVal   + 'T23:59:59Z').getTime() / 1000 : null;
 
       let matched = EVENTS;
+
+      // Profit mode: only winners, sorted highest first.
+      // Loss mode: only losers, sorted most negative first (biggest loss at top).
+      if (sortVal === 'profit')
+        matched = matched.filter(e => e.profit > 0).sort((a, b) => b.profit - a.profit);
+      else
+        matched = matched.filter(e => e.profit < 0).sort((a, b) => a.profit - b.profit);
 
       if (hopVal !== 'all')
         matched = matched.filter(e => e.num_hops === parseInt(hopVal));
@@ -140,14 +154,18 @@ def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
 
       const top10  = matched.slice(0, 10);
       const picker = document.getElementById('event-picker');
-      picker.innerHTML = top10.map((e, i) =>
-        `<option value="${{e.index}}">#${{i+1}} — ${{e.pattern}} — Profit: $${{e.profit.toLocaleString('en-US', {{minimumFractionDigits:2, maximumFractionDigits:2}})}} — ${{e.short_hash}}</option>`
-      ).join('\\n');
+
+      // Label profit events as "Profit" and loss events as "Loss" in the picker
+      picker.innerHTML = top10.map((e, i) => {{
+        const sign  = e.profit >= 0 ? '+' : '';
+        const label = e.profit >= 0 ? 'Profit' : 'Loss';
+        return `<option value="${{e.index}}">#${{i+1}} — ${{e.pattern}} — ${{label}}: ${{sign}}$${{Math.abs(e.profit).toLocaleString('en-US', {{minimumFractionDigits:2, maximumFractionDigits:2}})}} — ${{e.short_hash}}</option>`;
+      }}).join('\\n');
 
       if (top10.length > 0) showCard(top10[0].index);
       else {{
-        // No results — clear the picker and hide all cards
         document.querySelectorAll('[id^="card-"]').forEach(el => el.style.display = 'none');
+        picker.innerHTML = '<option>No events match these filters</option>';
       }}
     }}
 

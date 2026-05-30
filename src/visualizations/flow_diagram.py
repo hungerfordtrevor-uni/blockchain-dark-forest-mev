@@ -49,6 +49,7 @@ CARD_CSS = """
   color: #c8d0e8;
 }
 .profit-val { color: #2ecc71; font-size: 16px; }
+.loss-val   { color: #e74c3c; font-size: 16px; }
 .token-badge {
   display: inline-block;
   padding: 2px 7px;
@@ -191,7 +192,7 @@ def build_flow_card_html(event: dict, hops: list[dict]) -> str:
   </div>
   <div class="arb-stat">
     <div class="stat-label">Gross Profit</div>
-    <div class="stat-value profit-val">${profit:,.2f}</div>
+    <div class="stat-value {'loss-val' if profit < 0 else 'profit-val'}">${profit:,.2f}</div>
   </div>
 </div>"""
 

@@ -64,11 +64,9 @@ def _build_loop_result(swaps: pd.DataFrame, loop_index: int) -> dict | None:
 
     # Profit = what came out at the end minus what went in at the start.
     # base_value comes out of SQLite as a string, so convert to float first.
+    # A negative value means the bot lost money on this loop — we store those
+    # too so the visualisation can show both winners and losers.
     profit = float(last_swap['base_value']) - float(first_swap['base_value'])
-
-    # We only care about loops that actually made money — skip losers.
-    if profit <= 0:
-        return None
 
     # base_value is a raw token quantity, not dollars — so for native-token arbs
     # (e.g. WETH) we need to convert to USD.  We do this by deriving the ETH price
