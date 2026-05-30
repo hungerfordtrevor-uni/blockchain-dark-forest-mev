@@ -133,12 +133,23 @@ class MEVDatabase:
             )
         ''')
 
+        # If the old single-loop schema is still present, wipe it so the
+        # CREATE TABLE below rebuilds it correctly.  The arbitrage data is
+        # fully regenerated each time the detector runs, so dropping it is safe.
+        self._migrate_arbitrage_events_schema(conn)
+
         # Stores confirmed arbitrage events detected by the arbitrage detector.
-        # One row per transaction — if the same transaction is detected again
-        # (e.g. overlapping date ranges re-run), INSERT OR REPLACE updates it in place.
+        # One transaction can produce MORE THAN ONE row now — each sub-loop gets
+        # its own row, identified by (tx_hash, loop_index) together.
+        # 'id' is just an auto-numbered row ID so SQLite has a simple primary key.
+        # The UNIQUE constraint on (tx_hash, loop_index) means re-running the
+        # detector on the same data safely replaces the existing rows rather than
+        # creating duplicates.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS arbitrage_events (
-                tx_hash      TEXT PRIMARY KEY,
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                tx_hash      TEXT NOT NULL,
+                loop_index   INTEGER NOT NULL DEFAULT 0,
                 block_number INTEGER,
                 sender       TEXT,
                 path         TEXT,
@@ -146,6 +157,7 @@ class MEVDatabase:
                 profit_usd   REAL,
                 token_type   TEXT,
                 pattern      TEXT,
+                UNIQUE(tx_hash, loop_index),
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
@@ -183,6 +195,33 @@ class MEVDatabase:
 
         cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
         conn.commit()
+
+    @staticmethod
+    def _migrate_arbitrage_events_schema(conn):
+        """
+        One-time migration: if the arbitrage_events table still has the OLD design
+        (where tx_hash was the sole primary key and loop_index didn't exist), drop it.
+        The CREATE TABLE below will then rebuild it with the new multi-loop schema.
+        This is safe because the detector regenerates all arbitrage data from scratch
+        on every run — there's nothing in this table we can't recreate.
+        """
+        cursor = conn.cursor()
+
+        # Check whether the table exists at all — nothing to migrate if it doesn't.
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='arbitrage_events'")
+        if cursor.fetchone() is None:
+            return
+
+        # Read the current column names out of the table.
+        cursor.execute("PRAGMA table_info(arbitrage_events)")
+        existing_columns = {row[1] for row in cursor.fetchall()}
+
+        # The new schema has a 'loop_index' column.  If it's missing, this is the
+        # old single-loop table — drop it so it gets recreated correctly.
+        if 'loop_index' not in existing_columns:
+            cursor.execute("DROP TABLE arbitrage_events")
+            conn.commit()
+
     # ==========================================
     # C - CREATE (Inserts for Trevor's Scraper)
     # ==========================================
@@ -280,8 +319,10 @@ class MEVDatabase:
     def insert_arbitrage_events(self, events: list[dict]):
         """
         Saves a list of detected arbitrage events to the database.
-        If the same transaction was already saved (e.g. from a previous run
-        on overlapping dates), the existing row is replaced with the new data.
+        Each event dict must include a 'loop_index' so the database can tell apart
+        multiple loops that came from the same transaction.
+        If the same (tx_hash, loop_index) pair already exists — e.g. from re-running
+        the detector on overlapping dates — the existing row is replaced with fresh data.
         """
         if not events:
             return
@@ -289,10 +330,11 @@ class MEVDatabase:
         cursor = self.conn.cursor()
         cursor.executemany('''
             INSERT OR REPLACE INTO arbitrage_events
-                (tx_hash, block_number, sender, path, num_hops, profit_usd, token_type, pattern)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (tx_hash, loop_index, block_number, sender, path, num_hops, profit_usd, token_type, pattern)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', [
-            (e['tx_hash'], e['block_number'], e['sender'], e['path'],
+            # loop_index tells us which sub-loop this row represents within the transaction
+            (e['tx_hash'], e['loop_index'], e['block_number'], e['sender'], e['path'],
              e['num_hops'], e['profit_usd'], e['token_type'], e['pattern'])
             for e in events
         ])
