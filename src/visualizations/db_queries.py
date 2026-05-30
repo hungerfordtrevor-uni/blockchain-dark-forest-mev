@@ -1,0 +1,55 @@
+import sqlite3
+
+
+def get_all_arbitrage_events(conn: sqlite3.Connection) -> list[dict]:
+    # Pull every detected arbitrage event out of the database so we can
+    # show them in the visualisation picker, sorted by biggest profit first.
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT tx_hash, block_number, sender, path, num_hops, profit_usd, token_type, pattern
+        FROM arbitrage_events
+        ORDER BY profit_usd DESC
+    ''')
+    rows = cursor.fetchall()
+
+    return [
+        {
+            "tx_hash":      row[0],
+            "block_number": row[1],
+            "sender":       row[2],
+            "path":         row[3],
+            "num_hops":     row[4],
+            "profit_usd":   row[5],
+            "token_type":   row[6],
+            "pattern":      row[7],
+        }
+        for row in rows
+    ]
+
+
+def get_token_flows_for_tx(conn: sqlite3.Connection, tx_hash: str) -> list[dict]:
+    # For a single transaction, fetch how much of each token moved in and out
+    # at each address involved.  This is the raw material for the waterfall bars.
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT address, token_symbol, amount_in, amount_out, usd_net, usd_price
+        FROM transaction_token_flows
+        WHERE tx_hash = ?
+        ORDER BY id ASC
+    ''', (tx_hash,))
+    rows = cursor.fetchall()
+
+    return [
+        {
+            "address":      row[0],
+            "token_symbol": row[1],
+            "amount_in":    float(row[2]) if row[2] is not None else 0.0,
+            "amount_out":   float(row[3]) if row[3] is not None else 0.0,
+            # usd_net is only non-zero where there's an actual gain or loss —
+            # pass-through tokens (same amount in and out) will be zero here.
+            "usd_net":      float(row[4]) if row[4] is not None else 0.0,
+            # usd_price lets us convert raw token quantities into dollar values
+            "usd_price":    float(row[5]) if row[5] is not None else 1.0,
+        }
+        for row in rows
+    ]
