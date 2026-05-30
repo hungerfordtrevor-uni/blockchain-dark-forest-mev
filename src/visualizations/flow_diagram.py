@@ -237,9 +237,22 @@ def build_flow_card_html(event: dict, hops: list[dict]) -> str:
     flow = '<div class="arb-flow">' + "\n".join(rows) + '\n</div>'
 
     # ── Footer ───────────────────────────────────────────────────────────────
+    # Format the block timestamp as a readable UTC date/time if available.
+    # block_timestamp is a Unix epoch integer — we convert it here in Python
+    # so the HTML stays simple with no JS date handling needed.
+    ts = event.get("block_timestamp")
+    if ts:
+        from datetime import datetime, timezone
+        dt       = datetime.fromtimestamp(ts, tz=timezone.utc)
+        ts_str   = dt.strftime("%d %b %Y, %H:%M UTC").lstrip("0")
+        time_str = f"<span>&middot;</span><span>{ts_str}</span>"
+    else:
+        time_str = ""
+
     footer = f"""
 <div class="arb-footer">
   <span>Block {event['block_number']}</span>
+  {time_str}
   <span>&middot;</span>
   <span>{event['pattern']}</span>
   <a href="{etherscan}" target="_blank">View on Etherscan &#8599;</a>

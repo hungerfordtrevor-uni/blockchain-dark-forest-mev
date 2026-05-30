@@ -6,10 +6,13 @@ def get_all_arbitrage_events(conn: sqlite3.Connection) -> list[dict]:
     # show them in the visualisation picker, sorted by biggest profit first.
     cursor = conn.cursor()
     cursor.execute('''
-        SELECT tx_hash, block_number, sender, path, num_hops, profit_usd,
-               token_type, pattern, swap_index_start, swap_index_end
-        FROM arbitrage_events
-        ORDER BY profit_usd DESC
+        SELECT ae.tx_hash, ae.block_number, ae.sender, ae.path, ae.num_hops,
+               ae.profit_usd, ae.token_type, ae.pattern,
+               ae.swap_index_start, ae.swap_index_end,
+               b.block_timestamp
+        FROM arbitrage_events ae
+        LEFT JOIN blocks b ON b.block_number = ae.block_number
+        ORDER BY ae.profit_usd DESC
     ''')
     rows = cursor.fetchall()
 
@@ -25,6 +28,7 @@ def get_all_arbitrage_events(conn: sqlite3.Connection) -> list[dict]:
             "pattern":           row[7],
             "swap_index_start":  row[8],
             "swap_index_end":    row[9],
+            "block_timestamp":   row[10],
         }
         for row in rows
     ]
