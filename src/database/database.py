@@ -147,16 +147,18 @@ class MEVDatabase:
         # creating duplicates.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS arbitrage_events (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                tx_hash      TEXT NOT NULL,
-                loop_index   INTEGER NOT NULL DEFAULT 0,
-                block_number INTEGER,
-                sender       TEXT,
-                path         TEXT,
-                num_hops     INTEGER,
-                profit_usd   REAL,
-                token_type   TEXT,
-                pattern      TEXT,
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                tx_hash          TEXT NOT NULL,
+                loop_index       INTEGER NOT NULL DEFAULT 0,
+                block_number     INTEGER,
+                sender           TEXT,
+                path             TEXT,
+                num_hops         INTEGER,
+                profit_usd       REAL,
+                token_type       TEXT,
+                pattern          TEXT,
+                swap_index_start INTEGER,
+                swap_index_end   INTEGER,
                 UNIQUE(tx_hash, loop_index),
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
@@ -242,6 +244,13 @@ class MEVDatabase:
         # The new schema has a 'loop_index' column.  If it's missing, this is the
         # old single-loop table — drop it so it gets recreated correctly.
         if 'loop_index' not in existing_columns:
+            cursor.execute("DROP TABLE arbitrage_events")
+            conn.commit()
+            return
+
+        # If swap_index_start/end columns are missing, drop and recreate so the
+        # visualisation can filter swaps to only the ones in each detected loop.
+        if 'swap_index_start' not in existing_columns:
             cursor.execute("DROP TABLE arbitrage_events")
             conn.commit()
 
@@ -353,12 +362,14 @@ class MEVDatabase:
         cursor = self.conn.cursor()
         cursor.executemany('''
             INSERT OR REPLACE INTO arbitrage_events
-                (tx_hash, loop_index, block_number, sender, path, num_hops, profit_usd, token_type, pattern)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (tx_hash, loop_index, block_number, sender, path, num_hops,
+                 profit_usd, token_type, pattern, swap_index_start, swap_index_end)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', [
             # loop_index tells us which sub-loop this row represents within the transaction
             (e['tx_hash'], e['loop_index'], e['block_number'], e['sender'], e['path'],
-             e['num_hops'], e['profit_usd'], e['token_type'], e['pattern'])
+             e['num_hops'], e['profit_usd'], e['token_type'], e['pattern'],
+             e.get('swap_index_start'), e.get('swap_index_end'))
             for e in events
         ])
         self.conn.commit()
