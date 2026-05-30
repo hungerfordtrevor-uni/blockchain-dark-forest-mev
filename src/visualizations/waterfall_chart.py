@@ -140,7 +140,7 @@ def save_waterfall_html(waterfall_data: dict, output_path: str) -> None:
     # Save as a standalone HTML file — no Python needed to open it.
     fig = build_waterfall_figure(waterfall_data)
     fig.write_html(output_path, include_plotlyjs="cdn")
-    print(f"Saved waterfall chart → {output_path}")
+    print(f"Saved waterfall chart -> {output_path}")
 
 
 def save_top10_html(waterfall_data_list: list[dict], output_path: str) -> None:
@@ -231,4 +231,4 @@ def save_top10_html(waterfall_data_list: list[dict], output_path: str) -> None:
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)
 
-    print(f"Saved top-10 waterfall chart → {output_path}")
+    print(f"Saved top-10 waterfall chart -> {output_path}")
