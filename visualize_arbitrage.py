@@ -58,13 +58,14 @@ def main():
                 show_waterfall(flow_card)
 
         else:
-            # Top-N mode — build a dropdown page with the most profitable events
-            top_events = events[:args.top]
-            print(f"Building top-{len(top_events)} events page...")
+            # Build cards for ALL events so the hop filter has enough to pick
+            # the top 10 per hop count client-side.  --top is ignored here
+            # because filtering happens in the browser, not in Python.
+            print(f"Building {len(events)} event cards...")
 
             flow_cards = []
-            for i, event in enumerate(top_events):
-                print(f"  [{i+1}/{len(top_events)}] {event['tx_hash'][:16]}... ${event['profit_usd']:,.2f}")
+            for i, event in enumerate(events):
+                print(f"  [{i+1}/{len(events)}] {event['tx_hash'][:16]}... ${event['profit_usd']:,.2f}")
                 hops = get_swap_hops_for_tx(conn, event["tx_hash"])
                 flow_cards.append({"html": build_flow_card_html(event, hops), "event": event})
 
