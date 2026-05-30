@@ -1,35 +1,36 @@
 """
-Entry point for the arbitrage Sankey visualisation.
+Entry point for the arbitrage waterfall visualisation.
 
 Usage:
-    # Show the most profitable arbitrage event found in the DB
-    python visualize_arbitrage.py
+    # Save a page showing the top 10 most profitable events with a dropdown
+    python visualize_arbitrage.py --save output.html
 
     # Show a specific transaction by hash
-    python visualize_arbitrage.py --tx 0xabc123...
+    python visualize_arbitrage.py --tx 0xabc123... --save output.html
 
-    # Save to an HTML file instead of opening the browser
-    python visualize_arbitrage.py --save output.html
+    # Change how many top events appear in the dropdown (default: 10)
+    python visualize_arbitrage.py --top 20 --save output.html
 """
 
 import argparse
 import sqlite3
 
 from src.database.database import DB_NAME
-from src.visualizations.sankey_data import get_all_arbitrage_events, build_sankey_data, get_token_flows_for_tx
-from src.visualizations.sankey_chart import show_sankey, save_sankey_html
+from src.visualizations.db_queries import get_all_arbitrage_events, get_token_flows_for_tx
+from src.visualizations.waterfall_data import build_waterfall_data
+from src.visualizations.waterfall_chart import show_waterfall, save_waterfall_html, save_top10_html
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Visualise an arbitrage event as a Sankey diagram.")
-    parser.add_argument("--tx",   type=str, help="Transaction hash to visualise (default: most profitable in DB)")
-    parser.add_argument("--save", type=str, help="Save the chart to this HTML file instead of opening the browser")
+    parser = argparse.ArgumentParser(description="Visualise arbitrage events as waterfall charts.")
+    parser.add_argument("--tx",   type=str,           help="Single transaction hash to visualise")
+    parser.add_argument("--save", type=str,           help="Output HTML file path")
+    parser.add_argument("--top",  type=int, default=10, help="Number of top events to include in the dropdown (default: 10)")
     args = parser.parse_args()
 
     conn = sqlite3.connect(DB_NAME)
 
     try:
-        # Grab all events so we can either pick one by hash or default to the top result
         events = get_all_arbitrage_events(conn)
 
         if not events:
@@ -37,36 +38,42 @@ def main():
             return
 
         if args.tx:
-            # Find the specific transaction the user asked for
+            # Single-transaction mode — show just the one event
             event = next((e for e in events if e["tx_hash"] == args.tx), None)
             if event is None:
                 print(f"Transaction {args.tx} not found in arbitrage_events.")
                 return
+
+            print(f"  Pattern  : {event['pattern']}")
+            print(f"  Path     : {event['path']}")
+            print(f"  Profit   : ${event['profit_usd']:,.2f}")
+            print(f"  Etherscan: https://etherscan.io/tx/{event['tx_hash']}")
+
+            flows          = get_token_flows_for_tx(conn, event["tx_hash"])
+            waterfall_data = build_waterfall_data(event, flows)
+
+            if args.save:
+                save_waterfall_html(waterfall_data, args.save)
+            else:
+                show_waterfall(waterfall_data)
+
         else:
-            # Default to the single most profitable event — good for a quick look
-            event = events[0]
-            print(f"No --tx supplied. Showing most profitable event: {event['tx_hash']}")
+            # Top-N mode — build a dropdown page with the most profitable events
+            top_events = events[:args.top]
+            print(f"Building top-{len(top_events)} events page...")
 
-        print(f"  Pattern  : {event['pattern']}")
-        print(f"  Path     : {event['path']}")
-        print(f"  Profit   : ${event['profit_usd']:,.2f}")
-        print(f"  Etherscan: https://etherscan.io/tx/{event['tx_hash']}")
+            waterfall_data_list = []
+            for i, event in enumerate(top_events):
+                print(f"  [{i+1}/{len(top_events)}] {event['tx_hash'][:16]}... ${event['profit_usd']:,.2f}")
+                flows = get_token_flows_for_tx(conn, event["tx_hash"])
+                waterfall_data_list.append(build_waterfall_data(event, flows))
 
-        # Pull the per-hop token flow data for this transaction
-        flows = get_token_flows_for_tx(conn, event["tx_hash"])
-
-        # Shape everything into the format the chart expects
-        sankey_data = build_sankey_data(event, flows)
+            output = args.save or "arbitrage_top10.html"
+            save_top10_html(waterfall_data_list, output)
 
     finally:
-        # Always close the DB connection, even if something goes wrong above
+        # Always close the DB connection cleanly
         conn.close()
-
-    if args.save:
-        save_sankey_html(sankey_data, args.save)
-    else:
-        # Open the interactive chart straight in the default browser
-        show_sankey(sankey_data)
 
 
 if __name__ == "__main__":
