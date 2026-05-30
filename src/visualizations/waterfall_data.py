@@ -23,16 +23,17 @@ def build_waterfall_data(event: dict, flows: list[dict]) -> dict:
             f for f in flows
             if f["amount_in"] > 0.01 and f["amount_out"] > 0.01
             and abs(f["amount_in"] - f["amount_out"]) > 0.0001   # skip pure pass-throughs
+            and f.get("usd_price") is not None
         ]
         main_flow = max(
             capital_flows,
-            key=lambda f: abs(f["amount_in"] - f["amount_out"]) * f.get("usd_price", 1.0)
+            key=lambda f: abs(f["amount_in"] - f["amount_out"]) * f["usd_price"]
         ) if capital_flows else None
 
         if main_flow:
             symbol  = main_flow["token_symbol"] or "?"
-            usd_in  = main_flow["amount_in"]  * main_flow.get("usd_price", 1.0)
-            usd_out = main_flow["amount_out"] * main_flow.get("usd_price", 1.0)
+            usd_in  = main_flow["amount_in"]  * main_flow["usd_price"]
+            usd_out = main_flow["amount_out"] * main_flow["usd_price"]
             seen_tokens.add(symbol)
 
             # Show how much capital went IN to the trade
@@ -51,6 +52,25 @@ def build_waterfall_data(event: dict, flows: list[dict]) -> dict:
                 "is_revisit": False,
             })
 
+        # Step 1.5 — add a "through" bar for each intermediate pass-through token.
+        # These are tokens that only moved pool-to-pool (backfilled from swap data),
+        # so amount_in ≈ amount_out and usd_net ≈ 0.  Showing them here is what
+        # makes the bar count match num_hops in arbitrage_events.
+        for flow in flows:
+            symbol    = flow["token_symbol"] or "?"
+            usd_price = flow.get("usd_price")
+            if symbol in seen_tokens or usd_price is None:
+                continue
+            # Pass-through: both sides moved a real amount
+            if flow["amount_in"] > 0.01 and flow["amount_out"] > 0.01:
+                seen_tokens.add(symbol)
+                bars.append({
+                    "label":      f"{symbol}\nthrough",
+                    "value":      flow["amount_in"] * usd_price,
+                    "type":       "through",
+                    "is_revisit": False,
+                })
+
         # Step 2 — add a bar for every token where there was a real net gain
         # (usd_net > 0).  These are the profit sources — skip pure pass-throughs
         # where the same amount went in and out (usd_net == 0).
@@ -59,7 +79,7 @@ def build_waterfall_data(event: dict, flows: list[dict]) -> dict:
             usd_net = flow["usd_net"]
 
             # Skip the main leg (already shown above) and pass-throughs
-            if symbol in seen_tokens or usd_net <= 0.01:
+            if symbol in seen_tokens or not usd_net or usd_net <= 0.01:
                 continue
 
             is_revisit = symbol in seen_tokens

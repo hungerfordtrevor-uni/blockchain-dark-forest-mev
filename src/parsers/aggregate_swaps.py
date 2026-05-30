@@ -165,8 +165,8 @@ def compute_transaction_flows(
         if token_data is None:
             # Warn instead of silently defaulting — a missing token may mean a swap leg
             # has no pricing or will be labelled incorrectly in the visualisation.
-            print(f"[!] No token metadata for {token} in tx {tx_hash[:10]}… — defaulting to 18 decimals")
-            symbol = token[:8] + "…"
+            print(f"[!] No token metadata for {token} in tx {tx_hash[:10]}... — defaulting to 18 decimals")
+            symbol = token[:8] + "."
             decimals = 18
         else:
             symbol = token_data["symbol"]
@@ -243,7 +243,7 @@ def backfill_swap_flows(
                 except Exception:
                     pass
                 token_info.setdefault(addr, {
-                    "symbol":       token_out.get("symbol") or addr[:8] + "…",
+                    "symbol":       token_out.get("symbol") or addr[:8] + ".",
                     "decimals":     token_out.get("decimals", 18),
                     "pair_address": pair_address,
                 })
@@ -256,7 +256,7 @@ def backfill_swap_flows(
                 except Exception:
                     pass
                 token_info.setdefault(addr, {
-                    "symbol":       token_in.get("symbol") or addr[:8] + "…",
+                    "symbol":       token_in.get("symbol") or addr[:8] + ".",
                     "decimals":     token_in.get("decimals", 18),
                     "pair_address": pair_address,
                 })
@@ -268,7 +268,7 @@ def backfill_swap_flows(
 
     for addr in missing_tokens:
         info = token_info.get(addr, {})
-        symbol       = info.get("symbol") or addr[:8] + "…"
+        symbol       = info.get("symbol") or addr[:8] + "."
         decimals     = info.get("decimals", 18)
         pair_address = info.get("pair_address") or addr
 
@@ -284,8 +284,8 @@ def backfill_swap_flows(
         usd_net   = float(net * usd_price) if usd_price is not None else None
 
         print(
-            f"[!] Backfilling intermediate hop token {symbol} ({addr[:10]}…)"
-            f" for tx {tx_hash[:10]}…"
+            f"[!] Backfilling intermediate hop token {symbol} ({addr[:10]}...)"
+            f" for tx {tx_hash[:10]}..."
         )
 
         backfilled.append({
