@@ -162,6 +162,27 @@ class MEVDatabase:
             )
         ''')
 
+        # Stores confirmed sandwich attacks detected by the sandwich detector.
+        # We use a UNIQUE constraint on the combination of the three transaction hashes.
+        # This ensures that if the detector is run multiple times over the same blocks,
+        # we don't duplicate the attack records in the database.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS sandwich_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                block_number INTEGER,
+                pair_address TEXT,
+                attacker TEXT,
+                victim TEXT,
+                frontrun_tx TEXT,
+                victim_tx TEXT,
+                backrun_tx TEXT,
+                token_type TEXT,
+                pattern TEXT,
+                UNIQUE(frontrun_tx, victim_tx, backrun_tx),
+                FOREIGN KEY (frontrun_tx) REFERENCES transactions (tx_hash) ON DELETE CASCADE
+            )
+        ''')
+
         # This table will be used to aggregate the total tokens in / out by token by transaction
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS transaction_token_flows (
@@ -193,7 +214,8 @@ class MEVDatabase:
         if column_name in existing_columns:
             return
 
-        cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
+        cursor.execute(
+            f"ALTER TABLE {table_name} ADD COLUMN {column_name} {column_type}")
         conn.commit()
 
     @staticmethod
@@ -208,7 +230,8 @@ class MEVDatabase:
         cursor = conn.cursor()
 
         # Check whether the table exists at all — nothing to migrate if it doesn't.
-        cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='arbitrage_events'")
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='arbitrage_events'")
         if cursor.fetchone() is None:
             return
 
@@ -279,7 +302,7 @@ class MEVDatabase:
     def insert_swap(self, tx_hash: str, block_number: int, pair_address: str, sender: str, to_address: str, token0: str,
                     token1: str, token_in: str, token_out: str, amount_in: str, amount_out: str, fee_tier: str, direction: str, protocol: str = "",
                     price_token1_per_token0: str = "", price_token0_per_token1: str = "", base_value: str | None = None, base_value_type: str | None = None,
-                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None, normalised_usd_value: float | None = None, 
+                    base_value_token: TokenReturn | None = None, base_value_role: str | None = None, normalised_usd_value: float | None = None,
                     normalisation_status: str | None = None, swap_index: int = 0):
         cursor = self.conn.cursor()
         cursor.execute('''
@@ -294,8 +317,8 @@ class MEVDatabase:
             tx_hash, swap_index, pair_address, sender, to_address, token0, token1, token_in, token_out,
             amount_in, amount_out, fee_tier, protocol, direction,
             price_token1_per_token0, price_token0_per_token1, block_number,
-            base_value, base_value_type, base_value_token['symbol'] if base_value_token is not None else None, 
-            base_value_role,normalised_usd_value, normalisation_status,
+            base_value, base_value_type, base_value_token['symbol'] if base_value_token is not None else None,
+            base_value_role, normalised_usd_value, normalisation_status,
         ))
         self.conn.commit()
 
@@ -340,6 +363,34 @@ class MEVDatabase:
         ])
         self.conn.commit()
 
+    def insert_sandwich_events(self, events: list[dict]):
+        """
+        Bulk inserts detected sandwich attacks into the database.
+        Uses INSERT OR REPLACE to ensure idempotency; if the exact same attack 
+        (matching frontrun, victim, and backrun hashes) is detected again, 
+        it updates the row rather than creating a duplicate.
+        """
+        if not events:
+            return
+
+        cursor = self.conn.cursor()
+
+        # Prepare the list of tuples for executemany to optimize database write speeds
+        rows = [
+            (
+                e['block_number'], e['pair_address'], e['attacker'], e['victim'],
+                e['frontrun_tx'], e['victim_tx'], e['backrun_tx'], e['token_type'], e['pattern']
+            ) for e in events
+        ]
+
+        cursor.executemany('''
+            INSERT OR REPLACE INTO sandwich_events 
+            (block_number, pair_address, attacker, victim, frontrun_tx, victim_tx, backrun_tx, token_type, pattern)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', rows)
+
+        self.conn.commit()
+
     def insert_pool(self, pool_address: str, protocol: str, token0: str, token1: str, fee_tier: str):
         cursor = self.conn.cursor()
         cursor.execute('''
@@ -357,7 +408,7 @@ class MEVDatabase:
         self.conn.commit()
         return self.get_token(address)
 
-        # ==========================================
+    # ==========================================
     # R - READ (Data extractors requested by Tim)
     # ==========================================
 
@@ -390,7 +441,8 @@ class MEVDatabase:
     def get_missing_blocks_in_block_range(self, start_block: int, end_block: int) -> list[int]:
         """SCRUM-75: Returns block numbers not currently stored in the requested block range."""
         if start_block > end_block:
-            raise ValueError("start_block must be earlier than or equal to end_block")
+            raise ValueError(
+                "start_block must be earlier than or equal to end_block")
 
         rows = self.get_blocks_in_block_range(start_block, end_block)
         stored_block_numbers = {row[0] for row in rows}
@@ -420,20 +472,25 @@ class MEVDatabase:
         reports gaps inside the stored range.
         """
         if start_timestamp > end_timestamp:
-            raise ValueError("start_timestamp must be earlier than or equal to end_timestamp")
+            raise ValueError(
+                "start_timestamp must be earlier than or equal to end_timestamp")
 
         if (expected_start_block is None) != (expected_end_block is None):
-            raise ValueError("expected_start_block and expected_end_block must be supplied together")
+            raise ValueError(
+                "expected_start_block and expected_end_block must be supplied together")
 
         if expected_start_block is not None and expected_end_block is not None:
             if expected_start_block > expected_end_block:
-                raise ValueError("expected_start_block must be earlier than or equal to expected_end_block")
-            rows = self.get_blocks_in_block_range(expected_start_block, expected_end_block)
+                raise ValueError(
+                    "expected_start_block must be earlier than or equal to expected_end_block")
+            rows = self.get_blocks_in_block_range(
+                expected_start_block, expected_end_block)
             check_start_block = expected_start_block
             check_end_block = expected_end_block
             expected_block_count = expected_end_block - expected_start_block + 1
         else:
-            rows = self.get_blocks_for_timestamp_range(start_timestamp, end_timestamp)
+            rows = self.get_blocks_for_timestamp_range(
+                start_timestamp, end_timestamp)
             if rows:
                 check_start_block = rows[0][0]
                 check_end_block = rows[-1][0]
@@ -481,19 +538,20 @@ class MEVDatabase:
 
     def get_transactions_for_block(self, block_number: int):
         cursor = self.conn.cursor()
-    
+
         cursor.execute('''
             SELECT tx_hash
             FROM transactions
             WHERE block_number = ?
             ORDER BY tx_index ASC
         ''', (block_number,))
-    
+
         rows = cursor.fetchall()
         tx_hashes = [row[0] for row in rows]
-    
+
         if not tx_hashes:
-            print(f"\n[!] No stored transactions found for block {block_number}")
+            print(
+                f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
 
     def get_token(self, address: str) -> token:
@@ -564,7 +622,7 @@ class MEVDatabase:
                 'token0': row[2],
                 'token1': row[3],
                 'fee_tier': row[4]
-                }
+            }
         else:
             p: pool = {
                 'exists': False,
@@ -573,7 +631,7 @@ class MEVDatabase:
                 'token0': '',
                 'token1': '',
                 'fee_tier': ''
-                }
+            }
 
         return p
 
@@ -588,11 +646,11 @@ class MEVDatabase:
 
         row = cursor.fetchone()
         if row is not None:
-            p: TokenReturn = {'address': row[0], 'symbol': row[1], 'decimals': row[2]}
+            p: TokenReturn = {'address': row[0],
+                              'symbol': row[1], 'decimals': row[2]}
             return p
         else:
             return None
-        
 
     # ==========================================
     # U - UPDATE
@@ -613,8 +671,7 @@ class MEVDatabase:
         swap_id: int,
         normalised_usd_value: float | None,
         normalisation_status: str
-        ):
-
+    ):
         """
         Update a swap row with normalised USD values
         and processing status.
@@ -627,12 +684,12 @@ class MEVDatabase:
                 normalisation_status = ?
             WHERE swap_id = ?
             ''',
-            (
-                normalised_usd_value,
-                normalisation_status,
-                swap_id
-            )
-        )
+                       (
+                           normalised_usd_value,
+                           normalisation_status,
+                           swap_id
+                       )
+                       )
         self.conn.commit()
 
     def update_transaction_usd_values(self, rows):
