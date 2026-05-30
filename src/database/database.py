@@ -139,26 +139,21 @@ class MEVDatabase:
         self._migrate_arbitrage_events_schema(conn)
 
         # Stores confirmed arbitrage events detected by the arbitrage detector.
-        # One transaction can produce MORE THAN ONE row now — each sub-loop gets
-        # its own row, identified by (tx_hash, loop_index) together.
-        # 'id' is just an auto-numbered row ID so SQLite has a simple primary key.
-        # The UNIQUE constraint on (tx_hash, loop_index) means re-running the
-        # detector on the same data safely replaces the existing rows rather than
-        # creating duplicates.
+        # Updated with Trevor's swap_index_start and swap_index_end for visualizations.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS arbitrage_events (
-                id               INTEGER PRIMARY KEY AUTOINCREMENT,
-                tx_hash          TEXT NOT NULL,
-                loop_index       INTEGER NOT NULL DEFAULT 0,
-                block_number     INTEGER,
-                sender           TEXT,
-                path             TEXT,
-                num_hops         INTEGER,
-                profit_usd       REAL,
-                token_type       TEXT,
-                pattern          TEXT,
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                tx_hash      TEXT NOT NULL,
+                loop_index   INTEGER NOT NULL DEFAULT 0,
+                block_number INTEGER,
+                sender       TEXT,
+                path         TEXT,
+                num_hops     INTEGER,
+                profit_usd   REAL,
+                token_type   TEXT,
+                pattern      TEXT,
                 swap_index_start INTEGER,
-                swap_index_end   INTEGER,
+                swap_index_end INTEGER,
                 UNIQUE(tx_hash, loop_index),
                 FOREIGN KEY (tx_hash) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
@@ -166,8 +161,6 @@ class MEVDatabase:
 
         # Stores confirmed sandwich attacks detected by the sandwich detector.
         # We use a UNIQUE constraint on the combination of the three transaction hashes.
-        # This ensures that if the detector is run multiple times over the same blocks,
-        # we don't duplicate the attack records in the database.
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS sandwich_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -224,10 +217,7 @@ class MEVDatabase:
     def _migrate_arbitrage_events_schema(conn):
         """
         One-time migration: if the arbitrage_events table still has the OLD design
-        (where tx_hash was the sole primary key and loop_index didn't exist), drop it.
-        The CREATE TABLE below will then rebuild it with the new multi-loop schema.
-        This is safe because the detector regenerates all arbitrage data from scratch
-        on every run — there's nothing in this table we can't recreate.
+        drop it. The CREATE TABLE below will then rebuild it with the new multi-loop schema.
         """
         cursor = conn.cursor()
 
@@ -248,8 +238,7 @@ class MEVDatabase:
             conn.commit()
             return
 
-        # If swap_index_start/end columns are missing, drop and recreate so the
-        # visualisation can filter swaps to only the ones in each detected loop.
+        # Trevor's update: If swap_index_start/end columns are missing, drop and recreate
         if 'swap_index_start' not in existing_columns:
             cursor.execute("DROP TABLE arbitrage_events")
             conn.commit()
@@ -351,10 +340,7 @@ class MEVDatabase:
     def insert_arbitrage_events(self, events: list[dict]):
         """
         Saves a list of detected arbitrage events to the database.
-        Each event dict must include a 'loop_index' so the database can tell apart
-        multiple loops that came from the same transaction.
-        If the same (tx_hash, loop_index) pair already exists — e.g. from re-running
-        the detector on overlapping dates — the existing row is replaced with fresh data.
+        Updated to include Trevor's swap_index_start and swap_index_end.
         """
         if not events:
             return
@@ -362,11 +348,9 @@ class MEVDatabase:
         cursor = self.conn.cursor()
         cursor.executemany('''
             INSERT OR REPLACE INTO arbitrage_events
-                (tx_hash, loop_index, block_number, sender, path, num_hops,
-                 profit_usd, token_type, pattern, swap_index_start, swap_index_end)
+                (tx_hash, loop_index, block_number, sender, path, num_hops, profit_usd, token_type, pattern, swap_index_start, swap_index_end)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', [
-            # loop_index tells us which sub-loop this row represents within the transaction
             (e['tx_hash'], e['loop_index'], e['block_number'], e['sender'], e['path'],
              e['num_hops'], e['profit_usd'], e['token_type'], e['pattern'],
              e.get('swap_index_start'), e.get('swap_index_end'))
@@ -377,16 +361,13 @@ class MEVDatabase:
     def insert_sandwich_events(self, events: list[dict]):
         """
         Bulk inserts detected sandwich attacks into the database.
-        Uses INSERT OR REPLACE to ensure idempotency; if the exact same attack 
-        (matching frontrun, victim, and backrun hashes) is detected again, 
-        it updates the row rather than creating a duplicate.
+        Uses INSERT OR REPLACE to ensure idempotency.
         """
         if not events:
             return
 
         cursor = self.conn.cursor()
 
-        # Prepare the list of tuples for executemany to optimize database write speeds
         rows = [
             (
                 e['block_number'], e['pair_address'], e['attacker'], e['victim'],
@@ -424,7 +405,6 @@ class MEVDatabase:
     # ==========================================
 
     def get_distinct_blocks_in_range(self, start_timestamp: int, end_timestamp: int):
-        """Returns a list of distinct block numbers between two UNIX timestamps."""
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT DISTINCT block_number, block_timestamp 
@@ -435,11 +415,9 @@ class MEVDatabase:
         return cursor.fetchall()
 
     def get_blocks_for_timestamp_range(self, start_timestamp: int, end_timestamp: int):
-        """Returns stored blocks between two UNIX timestamps."""
         return self.get_distinct_blocks_in_range(start_timestamp, end_timestamp)
 
     def get_blocks_in_block_range(self, start_block: int, end_block: int):
-        """Returns stored blocks between two block numbers."""
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT block_number, block_timestamp
@@ -450,7 +428,6 @@ class MEVDatabase:
         return cursor.fetchall()
 
     def get_missing_blocks_in_block_range(self, start_block: int, end_block: int) -> list[int]:
-        """SCRUM-75: Returns block numbers not currently stored in the requested block range."""
         if start_block > end_block:
             raise ValueError(
                 "start_block must be earlier than or equal to end_block")
@@ -474,14 +451,6 @@ class MEVDatabase:
         expected_start_block: int | None = None,
         expected_end_block: int | None = None,
     ) -> BlockDataCompleteness:
-        """
-        Checks whether stored block data is complete for a timestamp request.
-
-        When expected_start_block and expected_end_block are supplied, the
-        checker verifies the exact block range resolved from the timestamps.
-        Without them, it checks the stored blocks returned by timestamp and
-        reports gaps inside the stored range.
-        """
         if start_timestamp > end_timestamp:
             raise ValueError(
                 "start_timestamp must be earlier than or equal to end_timestamp")
@@ -538,7 +507,6 @@ class MEVDatabase:
         }
 
     def get_transactions_in_range(self, start_timestamp: int, end_timestamp: int):
-        """Returns all transactions that occurred between two UNIX timestamps."""
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT t.* FROM transactions t
@@ -549,27 +517,20 @@ class MEVDatabase:
 
     def get_transactions_for_block(self, block_number: int):
         cursor = self.conn.cursor()
-
         cursor.execute('''
             SELECT tx_hash
             FROM transactions
             WHERE block_number = ?
             ORDER BY tx_index ASC
         ''', (block_number,))
-
         rows = cursor.fetchall()
         tx_hashes = [row[0] for row in rows]
-
         if not tx_hashes:
             print(
                 f"\n[!] No stored transactions found for block {block_number}")
         return tx_hashes
 
     def get_token(self, address: str) -> token:
-        """
-        Returns token metadata for an address. Always check if "exists" is True
-        before reading the token values.
-        """
         cursor = self.conn.cursor()
         cursor.execute('''
             SELECT address, symbol, decimals, is_verified
@@ -577,9 +538,7 @@ class MEVDatabase:
             WHERE address = ?
             LIMIT 1
         ''', (address,))
-
         row = cursor.fetchone()
-
         if row is not None:
             t: token = {
                 'exists': True,
@@ -596,35 +555,17 @@ class MEVDatabase:
                 'decimals': 0,
                 'is_verified': 0
             }
-
         return t
 
     def get_pool(self, pool_address: str) -> pool:
-        """
-        Returns a dict with all the pool info. Always check if the value of key "exists" is True
-        before reading the pool address or other values
-
-        Returns:
-            TypedDict {
-                'exists': bool,
-                'pool_address': str,
-                'protocol': str,
-                'token0': str,
-                'token1': str,
-                'fee_tier': str
-                }
-        """
         cursor = self.conn.cursor()
-
         cursor.execute('''
             SELECT pool_address, protocol, token0, token1, fee_tier
             FROM pools
             WHERE pool_address = ?
             LIMIT 1
         ''', (pool_address,))
-
         row = cursor.fetchone()
-
         if row is not None:
             p: pool = {
                 'exists': True,
@@ -643,7 +584,6 @@ class MEVDatabase:
                 'token1': '',
                 'fee_tier': ''
             }
-
         return p
 
     def get_token_data(self, token_address: str) -> TokenReturn | None:
@@ -654,7 +594,6 @@ class MEVDatabase:
             WHERE address = ?
             LIMIT 1
             ''', (token_address,))
-
         row = cursor.fetchone()
         if row is not None:
             p: TokenReturn = {'address': row[0],
@@ -668,7 +607,6 @@ class MEVDatabase:
     # ==========================================
 
     def update_pool_fee(self, pool_address: str, new_fee_tier: str):
-        """Basic update function as requested."""
         cursor = self.conn.cursor()
         cursor.execute('''
             UPDATE pools 
@@ -683,11 +621,6 @@ class MEVDatabase:
         normalised_usd_value: float | None,
         normalisation_status: str
     ):
-        """
-        Update a swap row with normalised USD values
-        and processing status.
-        """
-
         cursor = self.conn.cursor()
         cursor.execute('''
             UPDATE swaps
@@ -704,15 +637,8 @@ class MEVDatabase:
         self.conn.commit()
 
     def update_transaction_usd_values(self, rows):
-        """
-        Bulk-update transactions with the aggregated USD metrics.
-        Each row must be a tuple of (value_usd_notional, value_usd_volume,
-        value_usd_profit, value_usd_profit_address, tx_hash) — in that order
-        to match the SQL below.
-        """
         if not rows:
             return
-
         cursor = self.conn.cursor()
         cursor.executemany('''
             UPDATE transactions
@@ -729,11 +655,6 @@ class MEVDatabase:
     # ==========================================
 
     def delete_data_in_range(self, start_timestamp: int, end_timestamp: int):
-        """
-        Deletes blocks within a specific time range. 
-        Because PRAGMA foreign_keys = ON and ON DELETE CASCADE are set, 
-        this will automatically delete all associated transactions and swaps.
-        """
         cursor = self.conn.cursor()
         cursor.execute('''
             DELETE FROM blocks 
