@@ -31,24 +31,36 @@ def build_waterfall_data(event: dict, flows: list[dict]) -> dict:
         ) if capital_flows else None
 
         if main_flow:
-            symbol  = main_flow["token_symbol"] or "?"
-            usd_in  = main_flow["amount_in"]  * main_flow["usd_price"]
-            usd_out = main_flow["amount_out"] * main_flow["usd_price"]
+            symbol = main_flow["token_symbol"] or "?"
             seen_tokens.add(symbol)
 
-            # Show how much capital went IN to the trade
+            # amount_out = what the bot SENT OUT (capital deployed — the smaller value).
+            # amount_in  = what the bot RECEIVED BACK (larger, because the arb was profitable).
+            # We show these as two stacking bars so the story reads left to right:
+            #   "deployed X → earned Y on top → total returned X+Y"
+            usd_deployed = main_flow["amount_out"] * main_flow["usd_price"]
+            usd_returned = main_flow["amount_in"]  * main_flow["usd_price"]
+            usd_profit   = usd_returned - usd_deployed  # the gain on this leg
+
+            # Bar 1 — capital the bot risked (steps up from zero)
             bars.append({
-                "label":      f"{symbol}\nin",
-                "value":      usd_in,
-                "type":       "in",
+                "label":      f"{symbol}\ndeployed",
+                "value":      usd_deployed,
+                "type":       "deployed",
                 "is_revisit": False,
             })
-            # Show how much came back OUT — the gap between in and out is
-            # the loss/gain on this leg, visible as a height difference
+            # Bar 2 — profit earned on top of the deployed capital (steps up further)
             bars.append({
-                "label":      f"{symbol}\nout",
-                "value":      usd_out,
-                "type":       "out",
+                "label":      "Profit\nearned",
+                "value":      usd_profit,
+                "type":       "profit_leg",
+                "is_revisit": False,
+            })
+            # Bar 3 — total returned, anchored at zero to show the full received amount
+            bars.append({
+                "label":      f"{symbol}\nreturned",
+                "value":      usd_returned,
+                "type":       "returned",
                 "is_revisit": False,
             })
 
@@ -108,13 +120,8 @@ def build_waterfall_data(event: dict, flows: list[dict]) -> dict:
                 "is_revisit": is_revisit,
             })
 
-    # Always add the profit bar last — this is the punchline of the chart.
-    bars.append({
-        "label":      "Net\nProfit",
-        "value":      abs(event["profit_usd"]),
-        "type":       "profit",
-        "is_revisit": False,
-    })
+    # The "returned" bar already shows the total received, so no separate profit
+    # bar is needed — the profit is visible as the gap between "deployed" and "returned".
 
     return {
         "bars":  bars,

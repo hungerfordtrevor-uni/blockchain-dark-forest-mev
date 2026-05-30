@@ -8,44 +8,27 @@ COLOUR_REVISIT = "#e67e22"              # orange — token that appears more tha
 COLOUR_THROUGH = "#8e44ad"             # purple — intermediate pass-through token (pool-to-pool hop)
 
 
-def _bar_colour(bar: dict) -> str:
-    # Pick the right colour for a bar based on its type and whether the token
-    # has been seen before in this transaction (which flags a loop).
-    if bar["type"] == "profit":
-        return COLOUR_PROFIT
-    if bar["is_revisit"]:
-        return COLOUR_REVISIT
-    if bar["type"] == "through":
-        return COLOUR_THROUGH
-    if bar["type"] == "in":
-        return COLOUR_IN
-    return COLOUR_OUT
-
-
 def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
     """
-    Takes the shaped bar data from waterfall_data.py and draws an interactive
-    Plotly bar chart.  Blue = capital in, red = capital out, green = profit.
-    Orange flags any token that appears more than once (i.e. a loop).
+    Draws a stacked bar chart showing each arbitrage trade as two segments:
+      - Blue (bottom): capital the bot deployed
+      - Green (top):   profit earned on top of that capital
+    The total height of the stack = total WETH returned, making the profit
+    immediately visible as the green cap sitting above the blue base.
     """
     event = waterfall_data["event"]
     bars  = waterfall_data["bars"]
 
-    labels  = [b["label"]           for b in bars]
-    values  = [b["value"]           for b in bars]
-    colours = [_bar_colour(b)       for b in bars]
+    # Pull out just the bars we need — deployed (blue base) and profit (green cap).
+    # "returned" and "through" bars are not needed in a stacked layout.
+    deployed_bars = [b for b in bars if b["type"] == "deployed"]
+    profit_bars   = [b for b in bars if b["type"] == "profit_leg"]
 
-    # Hover text for each bar — shows the type and USD value clearly
-    hover_texts = []
-    for b in bars:
-        if b["type"] == "profit":
-            hover_texts.append(f"<b>Net Profit</b><br>+${b['value']:,.2f}")
-        elif b["type"] == "through":
-            hover_texts.append(f"<b>Pass-through (intermediate hop)</b><br>~${b['value']:,.2f}")
-        elif b["type"] == "in":
-            hover_texts.append(f"<b>Capital in</b><br>${b['value']:,.2f}")
-        else:
-            hover_texts.append(f"<b>Capital out</b><br>−${b['value']:,.2f}")
+    # Each bar pair shares the same x-label so Plotly stacks them on the same column.
+    # We use the token name from the deployed bar as the column label.
+    x_labels      = [b["label"].replace("\n", " ") for b in deployed_bars]
+    deployed_vals = [b["value"] for b in deployed_bars]
+    profit_vals   = [b["value"] for b in profit_bars]
 
     # The Etherscan link so the viewer can jump straight to the on-chain record
     etherscan_url = f"https://etherscan.io/tx/{event['tx_hash']}"
@@ -54,33 +37,37 @@ def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
         f"Arbitrage — {event['pattern']} | "
         f"Profit: <b>${event['profit_usd']:,.2f}</b> | "
         f"Block: {event['block_number']} | "
-        f"<a href='{etherscan_url}' target='_blank'>View on Etherscan ↗</a>"
+        f"<a href='{etherscan_url}' target='_blank'>View on Etherscan</a>"
     )
 
     fig = go.Figure()
 
+    # Bottom segment — capital the bot put at risk
     fig.add_trace(go.Bar(
-        x=labels,
-        y=values,
-        marker_color=colours,
-        text=[f"${v:,.2f}" for v in values],
-        textposition="outside",
-        textfont=dict(size=10, color="#e0e0e0"),
-        hovertext=hover_texts,
-        hovertemplate="%{hovertext}<extra></extra>",
-        # Add a glow effect to the profit bar by giving it a distinct marker line
-        marker=dict(
-            color=colours,
-            line=dict(
-                color=["#27ae60" if b["type"] == "profit" else "rgba(0,0,0,0)" for b in bars],
-                width=[3 if b["type"] == "profit" else 0 for b in bars],
-            )
-        ),
+        x=x_labels,
+        y=deployed_vals,
+        name="Capital deployed",
+        marker_color=COLOUR_IN,
+        text=[f"${v:,.2f}" for v in deployed_vals],
+        textposition="inside",
+        textfont=dict(size=11, color="#ffffff"),
+        hovertemplate="<b>Capital deployed</b><br>$%{y:,.2f}<extra></extra>",
     ))
 
-    # Dashed connector lines between bars to guide the eye across hops
-    # We draw them as invisible scatter points — Plotly handles the rest
+    # Top segment — profit stacked on top in green
+    fig.add_trace(go.Bar(
+        x=x_labels,
+        y=profit_vals,
+        name="Profit earned",
+        marker_color=COLOUR_PROFIT,
+        text=[f"+${v:,.2f}" for v in profit_vals],
+        textposition="inside",
+        textfont=dict(size=11, color="#ffffff"),
+        hovertemplate="<b>Profit earned</b><br>+$%{y:,.2f}<extra></extra>",
+    ))
+
     fig.update_layout(
+        barmode="stack",
         title=dict(text=title_text, x=0.01, font=dict(size=13)),
         font=dict(size=10, color="#e0e0e0"),
         height=480,
@@ -108,24 +95,6 @@ def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
             font=dict(size=10),
         ),
     )
-
-    # Add a manual legend using invisible scatter traces — gives us labelled
-    # colour swatches at the bottom without extra libraries.
-    legend_items = [
-        ("Capital in",                 COLOUR_IN),
-        ("Capital out",                COLOUR_OUT),
-        ("Net profit",                 COLOUR_PROFIT),
-        ("Pass-through (intermediate)", COLOUR_THROUGH),
-        ("Revisited token (loop)",     COLOUR_REVISIT),
-    ]
-    for name, colour in legend_items:
-        fig.add_trace(go.Scatter(
-            x=[None], y=[None],
-            mode="markers",
-            marker=dict(size=10, color=colour, symbol="square"),
-            name=name,
-            showlegend=True,
-        ))
 
     return fig
 
