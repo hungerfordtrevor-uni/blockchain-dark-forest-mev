@@ -99,44 +99,37 @@ def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
     return fig
 
 
-def show_waterfall(waterfall_data: dict) -> None:
-    # Open the chart directly in the default browser for a quick look.
-    fig = build_waterfall_figure(waterfall_data)
-    fig.show()
+def show_waterfall(flow_card: dict) -> None:
+    # Open a single-event flow card in the default browser.
+    import tempfile, webbrowser, os
+    from src.visualizations.flow_diagram import wrap_card_in_page
+    html  = wrap_card_in_page(flow_card["html"], title="Arbitrage Event")
+    tmp   = tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False, encoding="utf-8")
+    tmp.write(html)
+    tmp.close()
+    webbrowser.open(f"file:///{tmp.name}")
 
 
-def save_waterfall_html(waterfall_data: dict, output_path: str) -> None:
-    # Save as a standalone HTML file — no Python needed to open it.
-    fig = build_waterfall_figure(waterfall_data)
-    fig.write_html(output_path, include_plotlyjs="cdn")
-    print(f"Saved waterfall chart -> {output_path}")
+def save_waterfall_html(flow_card: dict, output_path: str) -> None:
+    # Save a single-event flow card as a standalone HTML file.
+    from src.visualizations.flow_diagram import wrap_card_in_page
+    html = wrap_card_in_page(flow_card["html"], title="Arbitrage Event")
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    print(f"Saved flow diagram -> {output_path}")
 
 
-def save_top10_html(waterfall_data_list: list[dict], output_path: str) -> None:
-    # Build a single HTML page showing the top 10 arbitrage events.
-    # A dropdown at the top lets the user pick which event to view —
-    # selecting one swaps out the chart below without reloading the page.
-    # All 10 chart data blobs are embedded in the page so no server is needed.
+def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
+    # Build a single HTML page with a dropdown showing the top N arbitrage events.
+    # Each event is a pre-built HTML card — switching the dropdown shows/hides
+    # cards instantly with no server and no Plotly dependency.
+    from src.visualizations.flow_diagram import CARD_CSS
 
-    import json
-
-    # Serialise each figure to a JSON blob that Plotly's JS library can render.
-    # We do this once per event so the page just swaps data, not re-renders.
-    charts_json = []
     dropdown_options = []
+    card_divs        = []
 
-    for i, wd in enumerate(waterfall_data_list):
-        event = wd["event"]
-        fig   = build_waterfall_figure(wd)
-
-        # Extract just the data and layout — Plotly.react() needs these
-        fig_dict = fig.to_dict()
-        charts_json.append({
-            "data":   fig_dict["data"],
-            "layout": fig_dict["layout"],
-        })
-
-        # Build a human-readable label for the dropdown
+    for i, card in enumerate(flow_cards):
+        event      = card["event"]
         short_hash = event["tx_hash"][:10] + "..."
         dropdown_options.append(
             f'<option value="{i}">'
@@ -145,54 +138,52 @@ def save_top10_html(waterfall_data_list: list[dict], output_path: str) -> None:
             f'{short_hash}'
             f'</option>'
         )
+        # First card visible, rest hidden — JS toggles on dropdown change
+        display = "block" if i == 0 else "none"
+        card_divs.append(
+            f'<div id="card-{i}" style="display:{display}">{card["html"]}</div>'
+        )
 
-    charts_js   = json.dumps(charts_json)
     options_html = "\n".join(dropdown_options)
+    cards_html   = "\n".join(card_divs)
 
-    # The page is pure HTML + JS — no framework, no server, just Plotly from CDN.
     html = f"""<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8"/>
-  <title>Top 10 Arbitrage Events</title>
-  <script src="https://cdn.plot.ly/plotly-3.5.0.min.js"></script>
+  <title>Top Arbitrage Events</title>
   <style>
-    body      {{ background:#1a1a2e; font-family:Arial,sans-serif; color:#e0e0e0; padding:24px; margin:0; }}
+    body      {{ background:#1a1a2e; font-family:Arial,sans-serif; color:#e0e0e0; padding:28px; margin:0; }}
     h1        {{ font-size:16px; margin-bottom:4px; }}
-    .subtitle {{ font-size:12px; color:#aaa; margin-bottom:20px; }}
+    .subtitle {{ font-size:12px; color:#888; margin-bottom:20px; }}
     label     {{ font-size:13px; margin-right:10px; }}
     select    {{
-      background:#12122a; color:#e0e0e0; border:1px solid #3a3a6a;
-      padding:8px 12px; border-radius:6px; font-size:13px;
-      width:100%; max-width:700px; cursor:pointer; margin-bottom:20px;
+      background:#0e0e24; color:#e0e0e0; border:1px solid #2a4a9a;
+      padding:8px 14px; border-radius:8px; font-size:13px;
+      width:100%; max-width:760px; cursor:pointer; margin-bottom:24px;
     }}
-    select:focus {{ outline: 1px solid #7b9cff; }}
-    #chart    {{ width:100%; }}
+    select:focus {{ outline: 1px solid #4a8fff; }}
+    {CARD_CSS}
   </style>
 </head>
 <body>
-  <h1>Top 10 Arbitrage Events</h1>
-  <div class="subtitle">Select an event to inspect its fund flow. Hover bars for detail. Click Etherscan link in the title to view on-chain.</div>
+  <h1>Top Arbitrage Events</h1>
+  <div class="subtitle">Select an event to inspect its hop-by-hop fund flow.</div>
 
   <label for="event-picker">Event:</label>
-  <select id="event-picker" onchange="showChart(this.value)">
+  <select id="event-picker" onchange="showCard(this.value)">
     {options_html}
   </select>
 
-  <div id="chart"></div>
+  {cards_html}
 
   <script>
-    // All 10 charts are pre-built and stored here — switching the dropdown
-    // just tells Plotly to swap to a different data set instantly.
-    const CHARTS = {charts_js};
-
-    function showChart(index) {{
-      const chart = CHARTS[index];
-      Plotly.react('chart', chart.data, chart.layout, {{responsive: true}});
+    function showCard(index) {{
+      document.querySelectorAll('[id^="card-"]').forEach(function(el) {{
+        el.style.display = 'none';
+      }});
+      document.getElementById('card-' + index).style.display = 'block';
     }}
-
-    // Show the first (most profitable) event on page load
-    showChart(0);
   </script>
 </body>
 </html>"""
@@ -200,4 +191,4 @@ def save_top10_html(waterfall_data_list: list[dict], output_path: str) -> None:
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(html)
 
-    print(f"Saved top-10 waterfall chart -> {output_path}")
+    print(f"Saved top-N flow diagram -> {output_path}")

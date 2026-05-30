@@ -27,6 +27,48 @@ def get_all_arbitrage_events(conn: sqlite3.Connection) -> list[dict]:
     ]
 
 
+def get_swap_hops_for_tx(conn: sqlite3.Connection, tx_hash: str) -> list[dict]:
+    # For a single transaction, fetch each individual swap in execution order.
+    # This gives us one row per hop — token in, token out, amounts, and which
+    # exchange handled it — which is exactly what the flow diagram needs.
+    cursor = conn.cursor()
+
+    # First build a symbol lookup so we can show "WETH" instead of "0xC02a..."
+    # We pull this from transaction_token_flows which already has the symbols resolved.
+    cursor.execute('''
+        SELECT DISTINCT token_address, token_symbol
+        FROM transaction_token_flows
+        WHERE tx_hash = ? AND token_symbol IS NOT NULL
+    ''', (tx_hash,))
+    symbol_map = {row[0].lower(): row[1] for row in cursor.fetchall()}
+
+    cursor.execute('''
+        SELECT swap_index, token_in, token_out, amount_in, amount_out, protocol
+        FROM swaps
+        WHERE tx_hash = ?
+        ORDER BY swap_index ASC
+    ''', (tx_hash,))
+    rows = cursor.fetchall()
+
+    hops = []
+    for row in rows:
+        swap_index, token_in, token_out, amount_in, amount_out, protocol = row
+        # Fall back to a shortened address if no symbol found in the lookup
+        in_sym  = symbol_map.get(token_in.lower(),  token_in[:6]  + "...")
+        out_sym = symbol_map.get(token_out.lower(), token_out[:6] + "...")
+        hops.append({
+            "swap_index":       swap_index,
+            "token_in_symbol":  in_sym,
+            "token_out_symbol": out_sym,
+            "amount_in":        float(amount_in)  if amount_in  else 0.0,
+            "amount_out":       float(amount_out) if amount_out else 0.0,
+            # protocol is the exchange name (e.g. "uniswap_v2") — cleaned up for display
+            "protocol":         (protocol or "Unknown DEX").replace("_", " ").title(),
+        })
+
+    return hops
+
+
 def get_token_flows_for_tx(conn: sqlite3.Connection, tx_hash: str) -> list[dict]:
     # For a single transaction, fetch how much of each token moved in and out
     # at each address involved.  This is the raw material for the waterfall bars.
