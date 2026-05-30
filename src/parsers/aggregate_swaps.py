@@ -162,10 +162,11 @@ def compute_transaction_flows(
     for address, token in holder_token_pairs:
         # Read the token symbol from the db
         token_data = token_cache.get(token)
-        # If there is no token data, truncate the token address and use a default format. We probably
-        # don't care about it anyway
         if token_data is None:
-            symbol = token[:8] + "…"
+            # Warn instead of silently defaulting — a missing token may mean a swap leg
+            # has no pricing or will be labelled incorrectly in the visualisation.
+            print(f"[!] No token metadata for {token} in tx {tx_hash[:10]}... — defaulting to 18 decimals")
+            symbol = token[:8] + "."
             decimals = 18
         else:
             symbol = token_data["symbol"]
@@ -202,3 +203,104 @@ def compute_transaction_flows(
         })
 
     return flows
+
+
+def backfill_swap_flows(
+    tx_hash: str,
+    tx_swaps: list[dict],
+    existing_flows: list[dict],
+    swap_price_anchors: dict[str, Decimal],
+    token_cache: dict[str, "TokenReturn | None"],
+) -> list[dict]:
+    """
+    Intermediate hop tokens in multi-hop arbitrage (e.g. A and B in WETH→A→B→WETH)
+    only ever move pool-to-pool, so compute_transaction_flows never records them —
+    it filters out any transfer where both sender and receiver are pool addresses.
+    This function closes that gap by synthesising flow rows from the swap records,
+    which DO capture every leg regardless of who holds the tokens.
+    """
+    tokens_with_flows = {f["token_address"] for f in existing_flows}
+
+    # Accumulate how much of each intermediate token moved through the tx.
+    # token_in of a swap  = token sent INTO the pool → counts as "out" from net perspective.
+    # token_out of a swap = token received FROM the pool → counts as "in" from net perspective.
+    token_amounts_in: dict[str, Decimal] = defaultdict(Decimal)
+    token_amounts_out: dict[str, Decimal] = defaultdict(Decimal)
+    token_info: dict[str, dict] = {}
+
+    for swap in tx_swaps:
+        token_in = swap.get("token_in")
+        token_out = swap.get("token_out")
+        pair_address = swap.get("pair_address", "")
+        if isinstance(pair_address, str):
+            pair_address = pair_address.lower()
+
+        if token_out is not None:
+            addr = token_out["address"].lower()
+            if addr not in tokens_with_flows:
+                try:
+                    token_amounts_in[addr] += Decimal(str(swap["amount_out"]))
+                except Exception:
+                    pass
+                token_info.setdefault(addr, {
+                    "symbol":       token_out.get("symbol") or addr[:8] + ".",
+                    "decimals":     token_out.get("decimals", 18),
+                    "pair_address": pair_address,
+                })
+
+        if token_in is not None:
+            addr = token_in["address"].lower()
+            if addr not in tokens_with_flows:
+                try:
+                    token_amounts_out[addr] += Decimal(str(swap["amount_in"]))
+                except Exception:
+                    pass
+                token_info.setdefault(addr, {
+                    "symbol":       token_in.get("symbol") or addr[:8] + ".",
+                    "decimals":     token_in.get("decimals", 18),
+                    "pair_address": pair_address,
+                })
+
+    backfilled: list[dict] = []
+    missing_tokens = (
+        set(token_amounts_in.keys()) | set(token_amounts_out.keys())
+    ) - tokens_with_flows
+
+    for addr in missing_tokens:
+        info = token_info.get(addr, {})
+        symbol       = info.get("symbol") or addr[:8] + "."
+        decimals     = info.get("decimals", 18)
+        pair_address = info.get("pair_address") or addr
+
+        amount_in  = token_amounts_in.get(addr, Decimal(0))
+        amount_out = token_amounts_out.get(addr, Decimal(0))
+
+        if amount_in == 0 and amount_out == 0:
+            continue
+
+        net   = amount_in - amount_out
+        scale = Decimal(10 ** decimals)
+        usd_price = swap_price_anchors.get(addr)
+        usd_net   = float(net * usd_price) if usd_price is not None else None
+
+        print(
+            f"[!] Backfilling intermediate hop token {symbol} ({addr[:10]}...)"
+            f" for tx {tx_hash[:10]}..."
+        )
+
+        backfilled.append({
+            "tx_hash":        tx_hash,
+            "token_address":  addr,
+            "token_symbol":   symbol,
+            "decimals":       decimals,
+            "address":        pair_address,
+            "raw_amount_in":  str(int(amount_in * scale)),
+            "raw_amount_out": str(int(amount_out * scale)),
+            "amount_in":      str(amount_in),
+            "amount_out":     str(amount_out),
+            "net_amount":     str(net),
+            "usd_price":      float(usd_price) if usd_price is not None else None,
+            "usd_net":        usd_net,
+        })
+
+    return backfilled

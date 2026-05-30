@@ -1,10 +1,11 @@
 import plotly.graph_objects as go
 
 # Colours for each bar type
-COLOUR_IN      = "#4a6fa5"              # blue  — capital entering a hop
-COLOUR_OUT     = "#c0392b"              # red   — capital leaving a hop
-COLOUR_PROFIT  = "#27ae60"              # green — net profit
+COLOUR_IN      = "#4a6fa5"              # blue   — capital entering a hop
+COLOUR_OUT     = "#c0392b"              # red    — capital leaving a hop
+COLOUR_PROFIT  = "#27ae60"              # green  — net profit
 COLOUR_REVISIT = "#e67e22"              # orange — token that appears more than once (a loop)
+COLOUR_THROUGH = "#8e44ad"             # purple — intermediate pass-through token (pool-to-pool hop)
 
 
 def _bar_colour(bar: dict) -> str:
@@ -14,6 +15,8 @@ def _bar_colour(bar: dict) -> str:
         return COLOUR_PROFIT
     if bar["is_revisit"]:
         return COLOUR_REVISIT
+    if bar["type"] == "through":
+        return COLOUR_THROUGH
     if bar["type"] == "in":
         return COLOUR_IN
     return COLOUR_OUT
@@ -37,6 +40,8 @@ def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
     for b in bars:
         if b["type"] == "profit":
             hover_texts.append(f"<b>Net Profit</b><br>+${b['value']:,.2f}")
+        elif b["type"] == "through":
+            hover_texts.append(f"<b>Pass-through (intermediate hop)</b><br>~${b['value']:,.2f}")
         elif b["type"] == "in":
             hover_texts.append(f"<b>Capital in</b><br>${b['value']:,.2f}")
         else:
@@ -107,10 +112,11 @@ def build_waterfall_figure(waterfall_data: dict) -> go.Figure:
     # Add a manual legend using invisible scatter traces — gives us labelled
     # colour swatches at the bottom without extra libraries.
     legend_items = [
-        ("Capital in",          COLOUR_IN),
-        ("Capital out",         COLOUR_OUT),
-        ("Net profit",          COLOUR_PROFIT),
-        ("Revisited token (loop)", COLOUR_REVISIT),
+        ("Capital in",                 COLOUR_IN),
+        ("Capital out",                COLOUR_OUT),
+        ("Net profit",                 COLOUR_PROFIT),
+        ("Pass-through (intermediate)", COLOUR_THROUGH),
+        ("Revisited token (loop)",     COLOUR_REVISIT),
     ]
     for name, colour in legend_items:
         fig.add_trace(go.Scatter(

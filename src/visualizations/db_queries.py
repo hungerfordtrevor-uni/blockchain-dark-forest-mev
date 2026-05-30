@@ -48,8 +48,10 @@ def get_token_flows_for_tx(conn: sqlite3.Connection, tx_hash: str) -> list[dict]
             # usd_net is only non-zero where there's an actual gain or loss —
             # pass-through tokens (same amount in and out) will be zero here.
             "usd_net":      float(row[4]) if row[4] is not None else 0.0,
-            # usd_price lets us convert raw token quantities into dollar values
-            "usd_price":    float(row[5]) if row[5] is not None else 1.0,
+            # usd_price lets us convert raw token quantities into dollar values.
+            # None is kept as None so callers can distinguish "no price available"
+            # from a genuine $1 price (which would be a coincidence, not a default).
+            "usd_price":    float(row[5]) if row[5] is not None else None,
         }
         for row in rows
     ]
