@@ -8,7 +8,7 @@ from src.database import MEVDatabase, pool as Pool
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
-from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows
+from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
@@ -993,7 +993,14 @@ def fetch_and_store_swaps_for_block_range(
             pool_addresses=pool_addresses,
         )
 
-        # Add flows to a total 
+        # Intermediate hop tokens only move pool-to-pool so they never appear in
+        # the Transfer-log filter above.  Backfill them from the swap records so
+        # every leg of a multi-hop arbitrage has a row in transaction_token_flows.
+        tx_flows.extend(
+            backfill_swap_flows(tx_hash, tx_swaps, tx_flows, price_anchors, token_cache)
+        )
+
+        # Add flows to a total
         all_flow_rows.extend(tx_flows)
 
         notionals = [s["normalised_usd_value"] for s in tx_swaps if s.get("normalised_usd_value") is not None]
