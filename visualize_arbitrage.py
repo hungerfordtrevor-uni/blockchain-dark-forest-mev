@@ -49,7 +49,8 @@ def main():
             print(f"  Profit   : ${event['profit_usd']:,.2f}")
             print(f"  Etherscan: https://etherscan.io/tx/{event['tx_hash']}")
 
-            hops      = get_swap_hops_for_tx(conn, event["tx_hash"])
+            hops      = get_swap_hops_for_tx(conn, event["tx_hash"],
+                            event.get("swap_index_start"), event.get("swap_index_end"))
             flow_card = {"html": build_flow_card_html(event, hops), "event": event}
 
             if args.save:
@@ -66,7 +67,8 @@ def main():
             flow_cards = []
             for i, event in enumerate(events):
                 print(f"  [{i+1}/{len(events)}] {event['tx_hash'][:16]}... ${event['profit_usd']:,.2f}")
-                hops = get_swap_hops_for_tx(conn, event["tx_hash"])
+                hops = get_swap_hops_for_tx(conn, event["tx_hash"],
+                           event.get("swap_index_start"), event.get("swap_index_end"))
                 flow_cards.append({"html": build_flow_card_html(event, hops), "event": event})
 
             output = args.save or "arbitrage_top10.html"

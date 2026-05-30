@@ -88,15 +88,19 @@ def _build_loop_result(swaps: pd.DataFrame, loop_index: int) -> dict | None:
     token_path = list(swaps['token_in']) + [swaps.iloc[-1]['token_out']]
 
     return {
-        'tx_hash':      swaps.iloc[0]['tx_hash'],
-        'loop_index':   loop_index,
-        'block_number': int(swaps.iloc[0]['block_number']),
-        'sender':       swaps.iloc[0]['sender'],
-        'path':         ' -> '.join(str(t)[:6] for t in token_path),
-        'num_hops':     len(swaps),
-        'profit_usd':   round(profit, 6),
-        'token_type':   token_type,
-        'pattern':      f'{len(swaps)}-hop loop',
+        'tx_hash':           swaps.iloc[0]['tx_hash'],
+        'loop_index':        loop_index,
+        'block_number':      int(swaps.iloc[0]['block_number']),
+        'sender':            swaps.iloc[0]['sender'],
+        'path':              ' -> '.join(str(t)[:6] for t in token_path),
+        'num_hops':          len(swaps),
+        'profit_usd':        round(profit, 6),
+        'token_type':        token_type,
+        'pattern':           f'{len(swaps)}-hop loop',
+        # Store the first and last swap_index so the visualisation can show
+        # only the swaps that belong to THIS loop, not every swap in the tx.
+        'swap_index_start':  int(swaps.iloc[0]['swap_index']),
+        'swap_index_end':    int(swaps.iloc[-1]['swap_index']),
     }
 
 
