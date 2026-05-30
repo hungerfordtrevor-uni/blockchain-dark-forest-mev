@@ -1,62 +1,53 @@
-import sqlite3
 import pandas as pd
-import os
-from datetime import datetime
+from src.database.database import MEVDatabase
 
 
-def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
-    """
-    Exports the detected attacks DataFrame to a timestamped CSV file.
-    Creates the output directory if it does not exist.
-    """
-    if df.empty:
-        print("[*] Export skipped: No data provided.")
-        return ""
-
-    os.makedirs(output_dir, exist_ok=True)
-
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{output_dir}/sandwich_attacks_{timestamp}.csv"
-
-    df.to_csv(filename, index=False)
-    print(f"[✓] Export successful: {len(df)} records saved to {filename}")
-
-    return filename
-
-
-def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = False) -> pd.DataFrame:
+def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
     """
     Scans the local SQLite database for potential MEV sandwich attacks.
-    Identifies directional squeeze patterns by tracking explicit token flows
-    (Token A -> Token B -> Token A) within a single block and liquidity pool.
+    Identifies directional squeeze patterns (Token A -> Token B -> Token A)
+    within a single block and liquidity pool, and saves the results directly
+    to the database for visualization.
     """
-    print("[*] Connecting to MEV database...")
-    conn = sqlite3.connect(db_path)
+    print("[*] Connecting to MEV database for Sandwich Detection...")
 
-    # Refactored query to use token_in/token_out and swap_index
+    # Instantiate our custom database handler
+    db = MEVDatabase(db_path)
+
+    # We use pandas to read the data because it is highly optimized for the
+    # complex grouping and shifting operations we need to do next.
     query = """
-        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, token_in, token_out, base_value, base_value_type
+        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, 
+               token_in, token_out, base_value, base_value_type
         FROM swaps
         ORDER BY block_number ASC, swap_index ASC
     """
-    df = pd.read_sql_query(query, conn)
-    conn.close()
+    df = pd.read_sql_query(query, db.conn)
 
     print(f"[*] Loaded {len(df)} swaps. Analyzing transaction sequences...")
 
     attacks = []
+
+    # Sandwich attacks happen within the same block and the same liquidity pool.
+    # Grouping by these two columns isolates the exact environments where attacks occur.
     grouped = df.groupby(['block_number', 'pair_address'])
 
     for (block, pair), group in grouped:
+        # A sandwich attack requires exactly 3 transactions: Frontrun, Victim, Backrun.
+        # If a block/pool combination has fewer than 3 swaps, an attack is impossible here.
         if len(group) < 3:
             continue
 
+        # Reset index so we can safely iterate using integer positions (i, i+1, i+2)
         group = group.reset_index(drop=True)
 
+        # Slide a 3-transaction window across the group to find the attack pattern
         for i in range(len(group) - 2):
-            s1, s2, s3 = group.iloc[i], group.iloc[i+1], group.iloc[i+2]
+            s1 = group.iloc[i]     # Potential Frontrun
+            s2 = group.iloc[i+1]   # Potential Victim
+            s3 = group.iloc[i+2]   # Potential Backrun
 
-            # REFACTORED LOGIC: Extract explicit token flows for auditability
+            # Extract explicit token flows to track the directional squeeze
             attacker_frontrun_in = s1['token_in']
             attacker_frontrun_out = s1['token_out']
 
@@ -66,25 +57,29 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
             attacker_backrun_in = s3['token_in']
             attacker_backrun_out = s3['token_out']
 
-            # 1. Front-run and Victim must be buying the same token (Token B) with the same token (Token A)
+            # Condition 1: The Frontrun and Victim must be moving the market in the same direction.
+            # Both are buying the same output token using the same input token.
             frontrun_match = (attacker_frontrun_in == victim_in) and (
                 attacker_frontrun_out == victim_out)
 
-            # 2. Back-run must strictly reverse the flow (Selling Token B back to Token A)
+            # Condition 2: The Backrun must strictly reverse the flow.
+            # The attacker sells the token they just bought, back into the original token for a profit.
             backrun_match = (attacker_backrun_in == attacker_frontrun_out) and (
                 attacker_backrun_out == attacker_frontrun_in)
 
             is_sandwich_pattern = frontrun_match and backrun_match
 
             if is_sandwich_pattern:
-                # The attacker must match on ends, with a different victim in the middle
+                # Condition 3: The attacker must control both the first and third transactions,
+                # and the victim must be a different entity caught in the middle.
                 if s1['sender'] == s3['sender'] and s1['sender'] != s2['sender']:
 
-                    # Ensure uniform base values to prevent pricing calculation errors
+                    # Condition 4: Ensure uniform base values. If the pricing units (e.g., USD vs ETH)
+                    # don't match, we can't accurately calculate profit later in the pipeline.
                     if s1['base_value_type'] == s2['base_value_type'] == s3['base_value_type'] and pd.notna(s1['base_value_type']):
 
                         attacks.append({
-                            'block_number': block,
+                            'block_number': int(block),
                             'pair_address': pair,
                             'attacker': s1['sender'],
                             'victim': s2['sender'],
@@ -101,12 +96,16 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
         print("[✓] Scan complete. No clean sandwich attacks detected in this dataset.")
     else:
         print(
-            f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!\n")
-        print(results_df.to_string(index=False))
+            f"[!] ALERT: Detected {len(results_df)} potential sandwich attacks!")
 
-        if export_csv:
-            print("\n[*] Exporting results to CSV...")
-            export_to_csv(results_df)
+        # Save results directly to the database using our new MEVDatabase method
+        print("[*] Saving results to database...")
+        db.insert_sandwich_events(attacks)
+        print(
+            f"[✓] {len(attacks)} sandwich event(s) successfully saved to database.")
+
+    # Always close the database connection to prevent locking issues
+    db.close()
 
     return results_df
 
