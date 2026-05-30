@@ -18,7 +18,7 @@ import sqlite3
 from src.database.database import DB_NAME
 from src.visualizations.db_queries import get_all_arbitrage_events, get_swap_hops_for_tx
 from src.visualizations.flow_diagram import build_flow_card_html
-from src.visualizations.waterfall_chart import show_waterfall, save_waterfall_html, save_top10_html
+from src.visualizations.chart import show_waterfall, save_waterfall_html, save_top10_html
 
 
 def main():
