@@ -32,7 +32,7 @@ def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
     filename = f"{output_dir}/arbitrage_{timestamp}.csv"
 
     df.to_csv(filename, index=False)
-    print(f"[✓] Export successful: {len(df)} records saved to {filename}")
+    print(f"[OK] Export successful: {len(df)} records saved to {filename}")
 
     return filename
 
@@ -69,6 +69,18 @@ def _build_loop_result(swaps: pd.DataFrame, loop_index: int) -> dict | None:
     # We only care about loops that actually made money — skip losers.
     if profit <= 0:
         return None
+
+    # base_value is a raw token quantity, not dollars — so for native-token arbs
+    # (e.g. WETH) we need to convert to USD.  We do this by deriving the ETH price
+    # from the first swap: normalised_usd_value is already (amount × ETH_price),
+    # so dividing it back out gives us the price per token at the time of the trade.
+    # Stable arbs are already in USD so we leave those alone.
+    if token_type == 'native':
+        usd_value  = first_swap['normalised_usd_value']
+        base_qty   = float(first_swap['base_value'])
+        if pd.notnull(usd_value) and base_qty > 0:
+            eth_price_usd = float(usd_value) / base_qty
+            profit        = profit * eth_price_usd
 
     # Build the token path as a readable string, e.g. "WETH -> USDC -> WETH".
     # We take the "token_in" from every swap, then tack the final "token_out" on
@@ -159,7 +171,7 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
     # We sort by block number first (oldest block first), then by swap_index
     # so the steps within each transaction are in the right order.
     query = """
-        SELECT swap_id, tx_hash, block_number, swap_index, sender, token_in, token_out, base_value, base_value_type
+        SELECT swap_id, tx_hash, block_number, swap_index, sender, token_in, token_out, base_value, base_value_type, normalised_usd_value
         FROM swaps
         ORDER BY block_number ASC, swap_index ASC
     """
@@ -188,7 +200,7 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
     results_df = pd.DataFrame(results, columns=OUTPUT_COLUMNS) if results else pd.DataFrame(columns=OUTPUT_COLUMNS)
 
     if results_df.empty:
-        print("[✓] Scan complete. No arbitrage detected in this dataset.")
+        print("[OK] Scan complete. No arbitrage detected in this dataset.")
     else:
         print(f"[!] ALERT: Detected {len(results_df)} potential arbitrage transactions!\n")
         print(results_df.to_string(index=False))
@@ -200,7 +212,7 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
         db = MEVDatabase(db_path)
         db.insert_arbitrage_events(results)
         db.close()
-        print(f"[✓] {len(results)} arbitrage event(s) saved to database.")
+        print(f"[OK] {len(results)} arbitrage event(s) saved to database.")
 
         # If the user passed --export-csv on the command line, save the results to a file too
         if export_csv:
