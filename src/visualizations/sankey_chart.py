@@ -46,6 +46,14 @@ def build_sankey_figure(sankey_data: dict) -> go.Figure:
         f"<a href='{etherscan_url}' target='_blank'>View on Etherscan ↗</a>"
     )
 
+    # Every node gets the same Etherscan hover tip — so no matter which token
+    # step the user hovers over, they always see the link to inspect the tx.
+    node_hover_texts = [
+        f"<b>{label}</b><br>"
+        f"<a href='{etherscan_url}' target='_blank'>🔍 View tx on Etherscan ↗</a>"
+        for label in node_labels
+    ]
+
     fig = go.Figure(
         go.Sankey(
             arrangement="snap",   # keeps nodes aligned in tidy columns
@@ -55,6 +63,10 @@ def build_sankey_figure(sankey_data: dict) -> go.Figure:
                 pad=20,           # vertical breathing room between nodes
                 thickness=20,
                 line=dict(color="black", width=0.5),
+                # The hover tooltip on each node shows the token name and
+                # a direct link to the full transaction on Etherscan.
+                customdata=node_hover_texts,
+                hovertemplate="%{customdata}<extra></extra>",
             ),
             link=dict(
                 source=sources,
