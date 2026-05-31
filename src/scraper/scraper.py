@@ -302,6 +302,8 @@ def fetch_swap_logs_for_block_range(
     }
 
     swap_topics = sorted({data["Keccak"] for data in enabled_dex_config.values()})
+    range_label_inner = str(start_block) if start_block == end_block else f"{start_block}-{end_block}"
+    total_topics = len(swap_topics)
 
     def fetch_topic_range(topic: str, range_start: int, range_end: int):
         try:
@@ -317,6 +319,7 @@ def fetch_swap_logs_for_block_range(
         except Exception as e:
             if range_start < range_end:
                 midpoint = (range_start + range_end) // 2
+                print_status(f"[*] Block(s) {range_label_inner} log range too large, splitting {range_start}-{range_end} into halves...")
                 left_logs = fetch_topic_range(topic, range_start, midpoint)
                 right_logs = fetch_topic_range(topic, midpoint + 1, range_end)
                 return left_logs + right_logs
@@ -325,7 +328,8 @@ def fetch_swap_logs_for_block_range(
             stats["log_query_failures"] += 1
             return []
 
-    for topic in swap_topics:
+    for topic_index, topic in enumerate(swap_topics, start=1):
+        print_status(f"[*] Block(s) {range_label_inner} fetching swap logs (topic {topic_index}/{total_topics})...")
         topic_logs = fetch_topic_range(topic, start_block, end_block)
         logs.extend(topic_logs)
         stats["candidate_logs"] += len(topic_logs)
@@ -698,7 +702,7 @@ def fetch_and_store_swaps_for_block_range(
     started_at = time.perf_counter()
     print_status(f"[*] Block(s) {range_label} fetching swap logs...")
     swap_logs, stats = fetch_swap_logs_for_block_range(w3, start_block, end_block, enabled_dex_config)
-    print_status(f"[*] Block(s) {range_label} fetching transfer logs...")
+    print_status(f"[*] Block(s) {range_label} fetching transfer logs ({len(swap_logs)} swap logs found)...")
     transfer_logs, _ = fetch_swap_logs_for_block_range(
         w3, start_block, end_block, {"ERC20": DEX_CONFIG["ERC20"]}
     )
@@ -1097,41 +1101,8 @@ def fetch_and_store_swaps_for_block_range(
     stats["insert_seconds"] += time.perf_counter() - insert_started_at
 
     elapsed_seconds = time.perf_counter() - started_at
-    if swap_logs:
-        print()
-    print(
-        f"[*] Block(s) {range_label} swap logs: \n"
-        f"{stats['log_rpc_queries']} log RPC queries, \n"
-        f"{stats['candidate_logs']} candidate logs, \n"
-        f"{swaps_found} swaps stored, \n"
-        f"{stats['new_pools']} new pools, \n"
-        f"{stats['token_cache_misses']} token metadata misses, \n"
-        f"{stats['token_cache_hits']} token cache hits, \n"
-        f"{stats['pool_cache_hits']} pool cache hits, \n"
-        f"{stats['pool_multicall_pools']} multicall pools, \n"
-        f"{stats['pool_multicall_calls']} multicall reads, \n"
-        f"{stats['pool_multicall_failures']} multicall failures, \n"
-        f"{stats['factory_multicall_pools']} factory multicall pools, \n"
-        f"{stats['factory_multicall_calls']} factory multicall reads, \n"
-        f"{stats['factory_multicall_hits']} factory multicall hits, \n"
-        f"{stats['factory_multicall_misses']} factory fallback checks, \n"
-        f"{stats['factory_multicall_failures']} factory multicall failures, \n"
-        f"{stats['token_multicall_tokens']} multicall tokens, \n"
-        f"{stats['token_multicall_calls']} token multicall reads, \n"
-        f"{stats['token_multicall_failures']} token multicall failures, \n"
-        f"{stats['pool_metadata_failures']} pool metadata failures, \n"
-        f"{stats['parse_failures']} parse failures, \n"
-        f"{stats['log_query_failures']} log query failures, \n"
-        f"{elapsed_seconds:.2f}s \n"
-        f"(logs {stats['log_query_seconds']:.2f}s, \n"
-        f"pool db {stats['pool_db_seconds']:.2f}s, \n"
-        f"pool multicall {stats['pool_multicall_seconds']:.2f}s, \n"
-        f"factory multicall {stats['factory_multicall_seconds']:.2f}s, \n"
-        f"pool discovery {stats['pool_discovery_seconds']:.2f}s, \n"
-        f"token multicall {stats['token_multicall_seconds']:.2f}s, \n"
-        f"tokens {stats['token_metadata_seconds']:.2f}s, \n"
-        f"parse {stats['parse_seconds']:.2f}s, \n"
-        f"insert {stats['insert_seconds']:.2f}s).\n"
+    print_status_message(
+        f"[✓] Block(s) {range_label} done | {swaps_found} swaps | {stats['new_pools']} new pools | {elapsed_seconds:.1f}s"
     )
     return swaps_found
 

@@ -2,7 +2,9 @@
 
 import argparse
 import datetime
+import os
 import sys
+import webbrowser
 import dateutil as du
 import src.database as db
 import src.parsers as parse
@@ -13,6 +15,7 @@ from src.credentials import Credentials
 from src.detectors.sandwich_detector import detect_sandwich_attacks
 from src.detectors.arbitrage_detector import detect_arbitrage
 from src.visualizations.visualize_sandwich import save_sandwich_html
+from src.visualizations.visualize_arbitrage import save_arbitrage_html
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -281,11 +284,21 @@ def main():
     print("\n[*] Running arbitrage detection...")
     detect_arbitrage(export_csv=args.export_csv)
 
-    # After detection is done, generate the sandwich attack visualisation so
-    # the results are ready to open straight away without a separate command.
+    # After detection is done, generate both visualisations and open them.
+    sandwich_path = "sandwich_attacks.html"
+    arbitrage_path = "arbitrage_top10.html"
+
     print("\n[*] Generating sandwich attack visualisation...")
-    save_sandwich_html(output_path="sandwich_attacks.html")
-    print("[✓] Sandwich visualisation saved -> sandwich_attacks.html")
+    save_sandwich_html(output_path=sandwich_path)
+    print(f"[✓] Sandwich visualisation saved -> {sandwich_path}")
+
+    print("\n[*] Generating arbitrage visualisation...")
+    save_arbitrage_html(output_path=arbitrage_path)
+
+    # Open both HTML files in the default browser.
+    for path in (sandwich_path, arbitrage_path):
+        if os.path.exists(path):
+            webbrowser.open(os.path.abspath(path))
 
 if __name__ == "__main__":
     main()
