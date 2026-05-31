@@ -1,8 +1,11 @@
+import os
+from datetime import datetime
+
 import pandas as pd
 from src.database.database import MEVDatabase
 
 
-def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
+def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = False) -> pd.DataFrame:
     """
     Scans the local SQLite database for potential MEV sandwich attacks.
     Identifies directional squeeze patterns (Token A -> Token B -> Token A)
@@ -103,6 +106,14 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db') -> pd.DataFrame:
         db.insert_sandwich_events(attacks)
         print(
             f"[✓] {len(attacks)} sandwich event(s) successfully saved to database.")
+
+        if export_csv:
+            print("\n[*] Exporting results to CSV...")
+            os.makedirs('exports', exist_ok=True)
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            csv_path = os.path.join('exports', f'sandwich_events_{timestamp}.csv')
+            results_df.to_csv(csv_path, index=False)
+            print(f"[✓] Exported to {csv_path}")
 
     # Always close the database connection to prevent locking issues
     db.close()
