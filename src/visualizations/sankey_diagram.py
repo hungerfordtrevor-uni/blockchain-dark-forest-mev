@@ -82,13 +82,24 @@ def build_sankey_html(event: dict, financials: dict) -> str:
     # Node 3 = Attacker Return       (backrun_val)
     # Node 4 = Victim Received       (victim_val − attacker_profit, in base_value)
     # Node 5 = Victim Slippage Loss  (attacker_profit expressed in base_value)
+    victim_loss = financials.get("victim_loss")
+
     if frontrun_val is not None and backrun_val is not None and victim_value is not None:
         attacker_profit_val = max(backrun_val - frontrun_val, 0.0)
         attacker_in  = max(frontrun_val, 0.0)
         attacker_out = max(backrun_val,  0.0)
-        # How much of the victim's trade value came back to them vs. was captured.
-        victim_received_val = max(victim_value - attacker_profit_val, 0.0)
-        slippage_val = attacker_profit_val  # attacker profit = victim's slippage cost
+
+        # Use the pre-attack-price slippage calculation from db_queries when
+        # available.  The old proxy (slippage ≈ attacker profit) breaks whenever
+        # attacker profit is denominated differently to the victim's trade — e.g.
+        # a WETH→Token attack where the attacker's huge ETH return dwarfs the
+        # tiny victim trade.  The real slippage can never exceed the victim's own
+        # input value, so we clamp as a safety net regardless.
+        if victim_loss is not None:
+            slippage_val = min(victim_loss, victim_value)
+        else:
+            slippage_val = min(attacker_profit_val, victim_value)
+        victim_received_val = max(victim_value - slippage_val, 0.0)
 
         # Annotate with raw token counts where available so the reader can see
         # actual token quantities, while keeping the flow bands in comparable units.

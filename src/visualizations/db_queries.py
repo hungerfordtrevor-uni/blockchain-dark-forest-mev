@@ -133,8 +133,8 @@ def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
     #   - attacker_profit:  backrun minus frontrun
     #   - victim_amount_in:  raw token amount the victim sent (stored at detection time)
     #   - victim_amount_out: raw token amount the victim received (stored at detection time)
-    #   - victim_loss:      slippage the victim ate — approximated as attacker_profit
-    #                       expressed in the victim's output token
+    #   - victim_loss:      true slippage the victim ate, calculated from the pre-attack
+    #                       exchange rate implied by the frontrun swap
     cursor = conn.cursor()
 
     def fetch_swap_value(tx_hash: str) -> float | None:
@@ -149,6 +149,26 @@ def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
         row = cursor.fetchone()
         return float(row[0]) if row and row[0] is not None else None
 
+    def fetch_frontrun_swap_detail(tx_hash: str) -> dict | None:
+        # Fetch the raw swap amounts and direction role for the frontrun so we can
+        # reconstruct the pre-attack exchange rate.  base_value_role tells us whether
+        # the native/stable token was the input ('in') or output ('out') of the swap.
+        cursor.execute('''
+            SELECT amount_in, amount_out, base_value_role
+            FROM swaps
+            WHERE tx_hash = ?
+            ORDER BY swap_index ASC
+            LIMIT 1
+        ''', (tx_hash,))
+        row = cursor.fetchone()
+        if not row or row[0] is None or row[1] is None:
+            return None
+        return {
+            "amount_in":       float(row[0]),
+            "amount_out":      float(row[1]),
+            "base_value_role": row[2],
+        }
+
     frontrun_val = fetch_swap_value(event["frontrun_tx"])
     victim_val   = fetch_swap_value(event["victim_tx"])
     backrun_val  = fetch_swap_value(event["backrun_tx"])
@@ -159,33 +179,71 @@ def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
         attacker_profit = None
 
     # Pull the stored victim amounts captured at detection time.
-    # These are raw token quantities (not normalised USD/ETH), so the Sankey
+    # These are decimal-normalised token quantities (not USD/ETH), so the Sankey
     # can show the actual tokens the victim sent and received.
     raw_victim_in  = event.get("victim_amount_in")
     raw_victim_out = event.get("victim_amount_out")
     victim_amount_in  = float(raw_victim_in)  if raw_victim_in  is not None else None
     victim_amount_out = float(raw_victim_out) if raw_victim_out is not None else None
 
-    # victim_loss: how many output tokens the victim lost to slippage.
-    # When we have the real amount_out we can compare it to what the attacker
-    # captured (attacker_profit expressed in the same token) — but that requires
-    # a price oracle we don't have here.  Instead we keep the loss in base_value
-    # units (USD/ETH) using the same approximation as before, and let the Sankey
-    # layer display it.  Falls back gracefully to None if data is missing.
-    if victim_val is not None and backrun_val is not None:
-        victim_loss = victim_val - backrun_val if backrun_val < victim_val else 0.0
-    else:
-        victim_loss = None
+    # victim_loss: ETH-equivalent slippage the victim suffered.
+    #
+    # We estimate the "fair" (pre-attack) exchange rate from the frontrun swap —
+    # the attacker traded just before the victim, so the frontrun's price is the
+    # best available signal for what the victim SHOULD have received.
+    #
+    # For WETH→Token attacks (base_value_role = 'in'):
+    #   pre_attack_rate = frontrun_amount_out / frontrun_amount_in  (tokens per ETH)
+    #   fair victim tokens = victim_amount_in * pre_attack_rate
+    #   slippage (ETH) = victim_amount_in - victim_amount_out / pre_attack_rate
+    #                  = victim_amount_in - victim_amount_out * fr_in / fr_out
+    #
+    # For Token→WETH attacks (base_value_role = 'out'):
+    #   pre_attack_rate = frontrun_amount_out / frontrun_amount_in  (ETH per token)
+    #   fair victim ETH = victim_amount_in * pre_attack_rate
+    #   slippage (ETH) = fair_victim_eth - victim_amount_out
+    #
+    # Both directions produce a slippage figure in the same base denomination as
+    # victim_value, so the Sankey bands remain directly comparable.
+    victim_loss = None
+    frontrun_detail = fetch_frontrun_swap_detail(event["frontrun_tx"])
+
+    if (frontrun_detail is not None
+            and victim_amount_in is not None
+            and victim_amount_out is not None
+            and victim_val is not None
+            and frontrun_detail["amount_in"] > 0
+            and frontrun_detail["amount_out"] > 0):
+
+        fr_in   = frontrun_detail["amount_in"]
+        fr_out  = frontrun_detail["amount_out"]
+        role    = frontrun_detail["base_value_role"]
+
+        if role == "in":
+            # Native/stable is the input — both attacker and victim traded it in.
+            # rate = tokens received per unit of base paid (e.g. tokens per ETH)
+            rate = fr_out / fr_in
+            if rate > 0:
+                # How many base units would buy the tokens the victim actually received
+                victim_received_base = victim_amount_out / rate
+                victim_loss = max(victim_val - victim_received_base, 0.0)
+
+        elif role == "out":
+            # Native/stable is the output — attacker and victim both received it.
+            # rate = base units received per token sold (e.g. ETH per token)
+            rate = fr_out / fr_in
+            fair_victim_out = victim_amount_in * rate
+            victim_loss = max(fair_victim_out - victim_amount_out, 0.0)
 
     return {
-        "frontrun_value":   frontrun_val,
-        "victim_value":     victim_val,
-        "backrun_value":    backrun_val,
-        "attacker_profit":  attacker_profit,
-        "victim_amount_in": victim_amount_in,
+        "frontrun_value":    frontrun_val,
+        "victim_value":      victim_val,
+        "backrun_value":     backrun_val,
+        "attacker_profit":   attacker_profit,
+        "victim_amount_in":  victim_amount_in,
         "victim_amount_out": victim_amount_out,
-        "victim_loss":      victim_loss,
-        "token_type":       event["token_type"],
+        "victim_loss":       victim_loss,
+        "token_type":        event["token_type"],
     }
 
 
