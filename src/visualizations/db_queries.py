@@ -93,6 +93,93 @@ def get_swap_hops_for_tx(
     return hops
 
 
+def get_all_sandwich_events(conn: sqlite3.Connection) -> list[dict]:
+    # Pull every detected sandwich attack from the database so we can show
+    # them in the visualisation picker, sorted by most recent block first.
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT id, block_number, pair_address, attacker, victim,
+               frontrun_tx, victim_tx, backrun_tx, token_type, pattern
+        FROM sandwich_events
+        ORDER BY block_number DESC
+    ''')
+    rows = cursor.fetchall()
+
+    return [
+        {
+            "id":           row[0],
+            "block_number": row[1],
+            "pair_address": row[2],
+            "attacker":     row[3],
+            "victim":       row[4],
+            "frontrun_tx":  row[5],
+            "victim_tx":    row[6],
+            "backrun_tx":   row[7],
+            "token_type":   row[8],
+            "pattern":      row[9],
+        }
+        for row in rows
+    ]
+
+
+def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
+    # For one sandwich attack, look up the three individual swap transactions
+    # and calculate the key money numbers:
+    #   - victim_in:      how much the victim put into the trade (in USD)
+    #   - victim_out:     how much the victim got back out (in USD)
+    #   - victim_loss:    the difference — what the attack cost them
+    #   - attacker_profit: how much the attacker made by squeezing either side
+    #
+    # We use base_value from the swaps table, which is already normalised to
+    # a consistent unit (USD or ETH) so the numbers are directly comparable.
+    cursor = conn.cursor()
+
+    def fetch_swap_value(tx_hash: str) -> float | None:
+        # For a given transaction hash, get the base_value of the first swap
+        # that belongs to it.  base_value is the normalised dollar/ETH amount
+        # stored by the scraper — it's the closest thing we have to "how much
+        # was this swap worth" without needing live price data.
+        cursor.execute('''
+            SELECT base_value FROM swaps
+            WHERE tx_hash = ?
+            ORDER BY swap_index ASC
+            LIMIT 1
+        ''', (tx_hash,))
+        row = cursor.fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+
+    frontrun_val = fetch_swap_value(event["frontrun_tx"])
+    victim_val   = fetch_swap_value(event["victim_tx"])
+    backrun_val  = fetch_swap_value(event["backrun_tx"])
+
+    # The attacker's profit is the difference between what they got back on the
+    # backrun and what they spent on the frontrun.  If either value is missing
+    # we can't calculate it, so we return None to signal "no data available".
+    if frontrun_val is not None and backrun_val is not None:
+        attacker_profit = backrun_val - frontrun_val
+    else:
+        attacker_profit = None
+
+    # The victim loss is the gap between what they put in and what they got out.
+    # A positive number means they received less than they paid — which is the
+    # whole point of the attack.
+    if victim_val is not None and backrun_val is not None:
+        # We approximate victim_out as what the backrun collected, since the
+        # attacker's backrun captures the slippage the victim was forced to eat.
+        victim_loss = victim_val - backrun_val if backrun_val < victim_val else 0.0
+    else:
+        victim_loss = None
+
+    return {
+        "frontrun_value":  frontrun_val,
+        "victim_value":    victim_val,
+        "backrun_value":   backrun_val,
+        "attacker_profit": attacker_profit,
+        "victim_loss":     victim_loss,
+        "token_type":      event["token_type"],
+    }
+
+
 def get_token_flows_for_tx(conn: sqlite3.Connection, tx_hash: str) -> list[dict]:
     # For a single transaction, fetch how much of each token moved in and out
     # at each address involved.  This is the raw material for the waterfall bars.

@@ -216,3 +216,4 @@ __pycache__/
 
 # Local data exports
 exports/
+/.claude/launch.json
