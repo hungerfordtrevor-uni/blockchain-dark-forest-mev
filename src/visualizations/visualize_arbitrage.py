@@ -3,13 +3,13 @@ Entry point for the arbitrage flow diagram visualisation.
 
 Usage:
     # Save a page showing the top 10 most profitable events with a dropdown
-    python visualize_arbitrage.py --save output.html
+    python -m src.visualizations.visualize_arbitrage --save output.html
 
     # Show a specific transaction by hash
-    python visualize_arbitrage.py --tx 0xabc123... --save output.html
+    python -m src.visualizations.visualize_arbitrage --tx 0xabc123... --save output.html
 
     # Change how many top events appear in the dropdown (default: 10)
-    python visualize_arbitrage.py --top 20 --save output.html
+    python -m src.visualizations.visualize_arbitrage --top 20 --save output.html
 """
 
 import argparse
@@ -19,6 +19,29 @@ from src.database.database import DB_NAME
 from src.visualizations.db_queries import get_all_arbitrage_events, get_swap_hops_for_tx
 from src.visualizations.flow_diagram import build_flow_card_html
 from src.visualizations.chart import show_waterfall, save_waterfall_html, save_top10_html
+
+
+def save_arbitrage_html(output_path: str = "arbitrage_top10.html") -> None:
+    """Build flow cards for all arbitrage events and save to an HTML file."""
+    conn = sqlite3.connect(DB_NAME)
+    try:
+        events = get_all_arbitrage_events(conn)
+        if not events:
+            print("[!] No arbitrage events found — skipping visualisation.")
+            return
+
+        print(f"[*] Building flow diagrams for {len(events)} arbitrage event(s)...")
+        flow_cards = []
+        for i, event in enumerate(events):
+            print(f"  [{i+1}/{len(events)}] {event['tx_hash'][:16]}... ${event['profit_usd']:,.2f}")
+            hops = get_swap_hops_for_tx(conn, event["tx_hash"],
+                       event.get("swap_index_start"), event.get("swap_index_end"))
+            flow_cards.append({"html": build_flow_card_html(event, hops), "event": event})
+
+        save_top10_html(flow_cards, output_path)
+        print(f"[✓] Saved arbitrage visualisation -> {output_path}")
+    finally:
+        conn.close()
 
 
 def main():
