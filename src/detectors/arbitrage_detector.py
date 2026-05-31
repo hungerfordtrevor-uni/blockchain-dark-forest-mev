@@ -204,8 +204,7 @@ def detect_arbitrage(db_path: str = 'mev_data.db', export_csv: bool = False) -> 
     if results_df.empty:
         print("[OK] Scan complete. No arbitrage detected in this dataset.")
     else:
-        print(f"[!] ALERT: Detected {len(results_df)} potential arbitrage transactions!\n")
-        print(results_df.to_string(index=False))
+        print(f"[!] ALERT: Detected {len(results_df)} potential arbitrage transactions!")
 
         # Save results to the database so visualisations can query them later.
         # We open a fresh MEVDatabase connection here — it creates the

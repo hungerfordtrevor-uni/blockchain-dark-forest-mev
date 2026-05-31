@@ -6,6 +6,26 @@ from src.dexConfig.classes import TokenReturn
 
 ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
+# Counters that accumulate across all transactions in one block scrape.
+# The scraper calls flush_flow_warnings() once per block to emit a single
+# summary line instead of one noisy print per transaction.
+_missing_metadata_count = 0
+_backfill_count = 0
+
+
+def flush_flow_warnings() -> None:
+    """Print a one-line summary of flow warnings collected since the last call, then reset."""
+    global _missing_metadata_count, _backfill_count
+    parts = []
+    if _missing_metadata_count:
+        parts.append(f"{_missing_metadata_count} missing token metadata (defaulted to 18 decimals)")
+    if _backfill_count:
+        parts.append(f"{_backfill_count} intermediate hop token(s) backfilled")
+    if parts:
+        print(f"[~] Flow warnings: {'; '.join(parts)}")
+    _missing_metadata_count = 0
+    _backfill_count = 0
+
 # A swap's normalised price is only as good as the swap that produced it.
 # Stable-anchored swaps are exact, tx-inferred WETH prices are tight to the
 # block, and market-fallback prices may be seconds-to-minutes stale.
@@ -163,9 +183,8 @@ def compute_transaction_flows(
         # Read the token symbol from the db
         token_data = token_cache.get(token)
         if token_data is None:
-            # Warn instead of silently defaulting — a missing token may mean a swap leg
-            # has no pricing or will be labelled incorrectly in the visualisation.
-            print(f"[!] No token metadata for {token} in tx {tx_hash[:10]}... — defaulting to 18 decimals")
+            global _missing_metadata_count
+            _missing_metadata_count += 1
             symbol = token[:8] + "."
             decimals = 18
         else:
@@ -283,10 +302,8 @@ def backfill_swap_flows(
         usd_price = swap_price_anchors.get(addr)
         usd_net   = float(net * usd_price) if usd_price is not None else None
 
-        print(
-            f"[!] Backfilling intermediate hop token {symbol} ({addr[:10]}...)"
-            f" for tx {tx_hash[:10]}..."
-        )
+        global _backfill_count
+        _backfill_count += 1
 
         backfilled.append({
             "tx_hash":        tx_hash,

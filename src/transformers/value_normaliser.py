@@ -12,6 +12,11 @@ WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"]
 # This avoids repeatedly reconnecting during processing
 exchange = ccxt.kraken()
 
+# Tracks whether we've already told the user we fell back to market pricing this
+# run — no need to repeat it for every single block/transaction.
+_fallback_price_printed = False
+
+
 def get_weth_usd_price():
     global FALLBACK_WETH_PRICE
 
@@ -156,10 +161,10 @@ def normalise_transaction_swaps(swaps):
             weth_price = get_weth_usd_price()
             pricing_method = "fallback_market_price"
 
-            print(
-                f"[!] Using fallback ETH/USD price: {weth_price}"
-
-            )
+            global _fallback_price_printed
+            if not _fallback_price_printed:
+                print(f"[!] Using fallback ETH/USD price: {weth_price}")
+                _fallback_price_printed = True
 
         except Exception as e:
             print(

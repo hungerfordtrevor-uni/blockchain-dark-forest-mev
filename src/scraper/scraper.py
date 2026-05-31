@@ -8,7 +8,7 @@ from src.database import MEVDatabase, pool as Pool
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
-from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows
+from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows, flush_flow_warnings
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
@@ -1056,6 +1056,9 @@ def fetch_and_store_swaps_for_block_range(
 
         # Store the line item ready to be rolled up into the transactions table
         tx_usd_rows.append((value_usd_notional, value_usd_volume, value_usd_profit, value_usd_profit_address, tx_hash))
+
+    # Emit a single summary line for any noisy per-tx flow warnings this block produced.
+    flush_flow_warnings()
 
     # Load all flows and rolled up values into the db
     conn.insert_transaction_flows(all_flow_rows)
