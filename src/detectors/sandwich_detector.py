@@ -20,8 +20,8 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
     # We use pandas to read the data because it is highly optimized for the
     # complex grouping and shifting operations we need to do next.
     query = """
-        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender, 
-               token_in, token_out, base_value, base_value_type
+        SELECT swap_id, tx_hash, block_number, swap_index, pair_address, sender,
+               token_in, token_out, amount_in, amount_out, base_value, base_value_type
         FROM swaps
         ORDER BY block_number ASC, swap_index ASC
     """
@@ -90,7 +90,11 @@ def detect_sandwich_attacks(db_path: str = 'mev_data.db', export_csv: bool = Fal
                             'victim_tx': s2['tx_hash'],
                             'backrun_tx': s3['tx_hash'],
                             'token_type': s1['base_value_type'],
-                            'pattern': f"{str(attacker_frontrun_in)[:4]}->{str(attacker_frontrun_out)[:4]} squeeze"
+                            'pattern': f"{str(attacker_frontrun_in)[:4]}->{str(attacker_frontrun_out)[:4]} squeeze",
+                            # Capture the victim's raw token amounts so the Sankey can show
+                            # true slippage rather than approximating from base_value.
+                            'victim_amount_in': str(s2['amount_in']) if pd.notna(s2['amount_in']) else None,
+                            'victim_amount_out': str(s2['amount_out']) if pd.notna(s2['amount_out']) else None,
                         })
 
     results_df = pd.DataFrame(attacks)

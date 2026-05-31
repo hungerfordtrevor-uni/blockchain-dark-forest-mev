@@ -173,10 +173,15 @@ class MEVDatabase:
                 backrun_tx TEXT,
                 token_type TEXT,
                 pattern TEXT,
+                victim_amount_in TEXT,
+                victim_amount_out TEXT,
                 UNIQUE(frontrun_tx, victim_tx, backrun_tx),
                 FOREIGN KEY (frontrun_tx) REFERENCES transactions (tx_hash) ON DELETE CASCADE
             )
         ''')
+        # Migration: add victim amount columns to existing databases that predate this feature.
+        self._ensure_column(conn, "sandwich_events", "victim_amount_in", "TEXT")
+        self._ensure_column(conn, "sandwich_events", "victim_amount_out", "TEXT")
 
         # This table will be used to aggregate the total tokens in / out by token by transaction
         cursor.execute('''
@@ -371,14 +376,16 @@ class MEVDatabase:
         rows = [
             (
                 e['block_number'], e['pair_address'], e['attacker'], e['victim'],
-                e['frontrun_tx'], e['victim_tx'], e['backrun_tx'], e['token_type'], e['pattern']
+                e['frontrun_tx'], e['victim_tx'], e['backrun_tx'], e['token_type'], e['pattern'],
+                e.get('victim_amount_in'), e.get('victim_amount_out'),
             ) for e in events
         ]
 
         cursor.executemany('''
-            INSERT OR REPLACE INTO sandwich_events 
-            (block_number, pair_address, attacker, victim, frontrun_tx, victim_tx, backrun_tx, token_type, pattern)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO sandwich_events
+            (block_number, pair_address, attacker, victim, frontrun_tx, victim_tx, backrun_tx,
+             token_type, pattern, victim_amount_in, victim_amount_out)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', rows)
 
         self.conn.commit()

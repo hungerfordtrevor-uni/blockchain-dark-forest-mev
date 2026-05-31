@@ -99,7 +99,8 @@ def get_all_sandwich_events(conn: sqlite3.Connection) -> list[dict]:
     cursor = conn.cursor()
     cursor.execute('''
         SELECT id, block_number, pair_address, attacker, victim,
-               frontrun_tx, victim_tx, backrun_tx, token_type, pattern
+               frontrun_tx, victim_tx, backrun_tx, token_type, pattern,
+               victim_amount_in, victim_amount_out
         FROM sandwich_events
         ORDER BY block_number DESC
     ''')
@@ -107,38 +108,38 @@ def get_all_sandwich_events(conn: sqlite3.Connection) -> list[dict]:
 
     return [
         {
-            "id":           row[0],
-            "block_number": row[1],
-            "pair_address": row[2],
-            "attacker":     row[3],
-            "victim":       row[4],
-            "frontrun_tx":  row[5],
-            "victim_tx":    row[6],
-            "backrun_tx":   row[7],
-            "token_type":   row[8],
-            "pattern":      row[9],
+            "id":                row[0],
+            "block_number":      row[1],
+            "pair_address":      row[2],
+            "attacker":          row[3],
+            "victim":            row[4],
+            "frontrun_tx":       row[5],
+            "victim_tx":         row[6],
+            "backrun_tx":        row[7],
+            "token_type":        row[8],
+            "pattern":           row[9],
+            "victim_amount_in":  row[10],
+            "victim_amount_out": row[11],
         }
         for row in rows
     ]
 
 
 def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
-    # For one sandwich attack, look up the three individual swap transactions
-    # and calculate the key money numbers:
-    #   - victim_in:      how much the victim put into the trade (in USD)
-    #   - victim_out:     how much the victim got back out (in USD)
-    #   - victim_loss:    the difference — what the attack cost them
-    #   - attacker_profit: how much the attacker made by squeezing either side
-    #
-    # We use base_value from the swaps table, which is already normalised to
-    # a consistent unit (USD or ETH) so the numbers are directly comparable.
+    # For one sandwich attack, calculate the key money numbers needed for the Sankey:
+    #   - frontrun_value:   how much the attacker put in on the frontrun (base_value)
+    #   - victim_value:     how much the victim put in (base_value, normalised)
+    #   - backrun_value:    how much the attacker got back on the backrun (base_value)
+    #   - attacker_profit:  backrun minus frontrun
+    #   - victim_amount_in:  raw token amount the victim sent (stored at detection time)
+    #   - victim_amount_out: raw token amount the victim received (stored at detection time)
+    #   - victim_loss:      slippage the victim ate — approximated as attacker_profit
+    #                       expressed in the victim's output token
     cursor = conn.cursor()
 
     def fetch_swap_value(tx_hash: str) -> float | None:
-        # For a given transaction hash, get the base_value of the first swap
-        # that belongs to it.  base_value is the normalised dollar/ETH amount
-        # stored by the scraper — it's the closest thing we have to "how much
-        # was this swap worth" without needing live price data.
+        # base_value is the normalised dollar/ETH amount from the scraper — the
+        # closest thing we have to "how much was this swap worth" without live prices.
         cursor.execute('''
             SELECT base_value FROM swaps
             WHERE tx_hash = ?
@@ -152,31 +153,39 @@ def get_sandwich_financials(conn: sqlite3.Connection, event: dict) -> dict:
     victim_val   = fetch_swap_value(event["victim_tx"])
     backrun_val  = fetch_swap_value(event["backrun_tx"])
 
-    # The attacker's profit is the difference between what they got back on the
-    # backrun and what they spent on the frontrun.  If either value is missing
-    # we can't calculate it, so we return None to signal "no data available".
     if frontrun_val is not None and backrun_val is not None:
         attacker_profit = backrun_val - frontrun_val
     else:
         attacker_profit = None
 
-    # The victim loss is the gap between what they put in and what they got out.
-    # A positive number means they received less than they paid — which is the
-    # whole point of the attack.
+    # Pull the stored victim amounts captured at detection time.
+    # These are raw token quantities (not normalised USD/ETH), so the Sankey
+    # can show the actual tokens the victim sent and received.
+    raw_victim_in  = event.get("victim_amount_in")
+    raw_victim_out = event.get("victim_amount_out")
+    victim_amount_in  = float(raw_victim_in)  if raw_victim_in  is not None else None
+    victim_amount_out = float(raw_victim_out) if raw_victim_out is not None else None
+
+    # victim_loss: how many output tokens the victim lost to slippage.
+    # When we have the real amount_out we can compare it to what the attacker
+    # captured (attacker_profit expressed in the same token) — but that requires
+    # a price oracle we don't have here.  Instead we keep the loss in base_value
+    # units (USD/ETH) using the same approximation as before, and let the Sankey
+    # layer display it.  Falls back gracefully to None if data is missing.
     if victim_val is not None and backrun_val is not None:
-        # We approximate victim_out as what the backrun collected, since the
-        # attacker's backrun captures the slippage the victim was forced to eat.
         victim_loss = victim_val - backrun_val if backrun_val < victim_val else 0.0
     else:
         victim_loss = None
 
     return {
-        "frontrun_value":  frontrun_val,
-        "victim_value":    victim_val,
-        "backrun_value":   backrun_val,
-        "attacker_profit": attacker_profit,
-        "victim_loss":     victim_loss,
-        "token_type":      event["token_type"],
+        "frontrun_value":   frontrun_val,
+        "victim_value":     victim_val,
+        "backrun_value":    backrun_val,
+        "attacker_profit":  attacker_profit,
+        "victim_amount_in": victim_amount_in,
+        "victim_amount_out": victim_amount_out,
+        "victim_loss":      victim_loss,
+        "token_type":       event["token_type"],
     }
 
 

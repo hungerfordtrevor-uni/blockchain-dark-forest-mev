@@ -61,12 +61,19 @@ def save_sandwich_html(db_path: str = "mev_data.db", output_path: str = "sandwic
         else:
             profit_str = "Profit: unknown"
 
+        victim_loss = financials.get("victim_loss")
+        victim_loss_val = victim_loss if victim_loss is not None else 0.0
+        victim_loss_str = f"{victim_loss_val:.4f} {unit}" if victim_loss is not None else "unknown"
+
         meta_list.append({
-            "index":        i,
-            "block_number": event["block_number"],
-            "pattern":      event["pattern"] or "sandwich",
-            "profit_str":   profit_str,
-            "attacker":     event["attacker"][:10] + "...",
+            "index":           i,
+            "block_number":    event["block_number"],
+            "pattern":         event["pattern"] or "sandwich",
+            "profit_str":      profit_str,
+            "victim_loss_str": f"Slippage: {victim_loss_str}",
+            "attacker":        event["attacker"][:10] + "...",
+            "attacker_profit": profit if profit is not None else 0.0,
+            "victim_loss":     victim_loss_val,
         })
 
     conn.close()
@@ -162,6 +169,13 @@ def _build_page_html(diagrams: list[str], meta_list: list[dict]) -> str:
       <label for="event-picker">Attack:</label>
       <select id="event-picker" onchange="showDiagram(this.value)"></select>
     </div>
+    <div class="ctrl-group">
+      <label for="sort-picker">Sort by:</label>
+      <select id="sort-picker" onchange="resort(this.value)">
+        <option value="attacker_profit">Attacker Profit</option>
+        <option value="victim_loss">Victim Slippage</option>
+      </select>
+    </div>
   </div>
 
   <!-- All diagrams live here — only the selected one is visible at a time -->
@@ -171,24 +185,48 @@ def _build_page_html(diagrams: list[str], meta_list: list[dict]) -> str:
     // All attack metadata loaded from Python — used to build the dropdown labels.
     const META = {meta_js};
 
+    // Sorted order is maintained as an array of META entries so re-sorting
+    // only rebuilds the picker options — the diagram divs never move.
+    let sorted = [...META];
+    let currentSortField = 'attacker_profit';
+
     function populatePicker() {{
       const picker = document.getElementById('event-picker');
-      picker.innerHTML = META.map((m, i) =>
-        `<option value="${{m.index}}">#${{i+1}} — Block ${{m.block_number}} — ${{m.pattern}} — ${{m.profit_str}} — ${{m.attacker}}</option>`
-      ).join('\\n');
+      picker.innerHTML = sorted.map((m, i) => {{
+        // Show whichever metric we're currently sorting by so the reorder is
+        // visible in the label — the numbers will move when you change sort.
+        const sortLabel = currentSortField === 'victim_loss'
+          ? m.victim_loss_str
+          : m.profit_str;
+        return `<option value="${{m.index}}">#${{i+1}} — Block ${{m.block_number}} — ${{m.pattern}} — ${{sortLabel}} — ${{m.attacker}}</option>`;
+      }}).join('\\n');
+    }}
 
-      // Show the first event by default so the page isn't blank on load.
-      if (META.length > 0) showDiagram(META[0].index);
+    function resort(field) {{
+      currentSortField = field;
+      sorted = [...META].sort((a, b) => (b[field] || 0) - (a[field] || 0));
+      populatePicker();
+      // Jump to the new first item so the reorder is immediately visible.
+      if (sorted.length > 0) showDiagram(sorted[0].index);
     }}
 
     function showDiagram(index) {{
-      // Hide every diagram, then reveal only the selected one.
       document.querySelectorAll('.diagram').forEach(el => el.style.display = 'none');
       const target = document.getElementById('diagram-' + index);
-      if (target) target.style.display = 'block';
+      if (target) {{
+        target.style.display = 'block';
+        // Plotly charts rendered inside a hidden div don't know their container
+        // size. Resizing after making the div visible forces a full redraw at
+        // the correct dimensions — otherwise the chart renders small until the
+        // user manually resizes the browser window.
+        const plotDiv = target.querySelector('.plotly-graph-div');
+        if (plotDiv) Plotly.Plots.resize(plotDiv);
+      }}
+      document.getElementById('event-picker').value = String(index);
     }}
 
     populatePicker();
+    if (META.length > 0) showDiagram(META[0].index);
   </script>
 </body>
 </html>"""
