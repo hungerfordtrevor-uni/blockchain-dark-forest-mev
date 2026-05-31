@@ -213,8 +213,15 @@ def _build_page_html(diagrams: list[str], meta_list: list[dict]) -> str:
     function showDiagram(index) {{
       document.querySelectorAll('.diagram').forEach(el => el.style.display = 'none');
       const target = document.getElementById('diagram-' + index);
-      if (target) target.style.display = 'block';
-      // Keep the picker in sync with whatever diagram is showing.
+      if (target) {{
+        target.style.display = 'block';
+        // Plotly charts rendered inside a hidden div don't know their container
+        // size. Resizing after making the div visible forces a full redraw at
+        // the correct dimensions — otherwise the chart renders small until the
+        // user manually resizes the browser window.
+        const plotDiv = target.querySelector('.plotly-graph-div');
+        if (plotDiv) Plotly.Plots.resize(plotDiv);
+      }}
       document.getElementById('event-picker').value = String(index);
     }}
 

@@ -212,7 +212,7 @@ def build_sankey_html(event: dict, financials: dict) -> str:
     # include_plotlyjs=False means the chart snippet contains no <script> CDN tag —
     # the page wrapper (visualize_sandwich.py) loads Plotly once in the <head>
     # instead of repeating it for every single diagram on the page.
-    chart_html = fig.to_html(full_html=False, include_plotlyjs=False)
+    chart_html = fig.to_html(full_html=False, include_plotlyjs=False, config={"responsive": True})
 
     # Add a footer with Etherscan links for all three transactions involved in
     # the attack — same style as the arbitrage card footer in flow_diagram.py.
