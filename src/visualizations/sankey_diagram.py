@@ -82,13 +82,28 @@ def build_sankey_html(event: dict, financials: dict) -> str:
     # Node 3 = Attacker Return       (backrun_val)
     # Node 4 = Victim Received       (victim_val − attacker_profit, in base_value)
     # Node 5 = Victim Slippage Loss  (attacker_profit expressed in base_value)
+    victim_loss      = financials.get("victim_loss")
+    attacker_capital = financials.get("attacker_capital")
+
     if frontrun_val is not None and backrun_val is not None and victim_value is not None:
-        attacker_profit_val = max(backrun_val - frontrun_val, 0.0)
-        attacker_in  = max(frontrun_val, 0.0)
-        attacker_out = max(backrun_val,  0.0)
-        # How much of the victim's trade value came back to them vs. was captured.
-        victim_received_val = max(victim_value - attacker_profit_val, 0.0)
-        slippage_val = attacker_profit_val  # attacker profit = victim's slippage cost
+        # Use attacker_capital (frontrun + any extra bundled backrun capital) when
+        # available — falls back to frontrun_val for attacks with no bundled capital.
+        attacker_in_val      = attacker_capital if attacker_capital is not None else frontrun_val
+        attacker_profit_val  = max(backrun_val - attacker_in_val, 0.0)
+        attacker_in  = max(attacker_in_val, 0.0)
+        attacker_out = max(backrun_val, 0.0)
+
+        # Use the pre-attack-price slippage calculation from db_queries when
+        # available.  The old proxy (slippage ≈ attacker profit) breaks whenever
+        # attacker profit is denominated differently to the victim's trade — e.g.
+        # a WETH→Token attack where the attacker's huge ETH return dwarfs the
+        # tiny victim trade.  The real slippage can never exceed the victim's own
+        # input value, so we clamp as a safety net regardless.
+        if victim_loss is not None:
+            slippage_val = min(victim_loss, victim_value)
+        else:
+            slippage_val = min(attacker_profit_val, victim_value)
+        victim_received_val = max(victim_value - slippage_val, 0.0)
 
         # Annotate with raw token counts where available so the reader can see
         # actual token quantities, while keeping the flow bands in comparable units.
@@ -100,7 +115,11 @@ def build_sankey_html(event: dict, financials: dict) -> str:
         )
 
         node_labels = [
-            f"Attacker Capital\n{attacker_in:.4f} {unit}",
+            f"Attacker Capital\n{attacker_in:.4f} {unit}" + (
+                f"\n(incl. {attacker_in - max(frontrun_val, 0.0):.4f} bundled)"
+                if attacker_capital is not None and attacker_capital > (frontrun_val or 0.0)
+                else ""
+            ),
             f"Victim Trade\n{victim_value:.4f} {unit}{victim_in_annotation}",
             "Liquidity Pool",
             f"Attacker Return\n{attacker_out:.4f} {unit}",
@@ -109,7 +128,7 @@ def build_sankey_html(event: dict, financials: dict) -> str:
         ]
         node_colours = [
             _ATTACKER_COLOUR, _VICTIM_COLOUR, _POOL_COLOUR,
-            _PROFIT_COLOUR, _LOSS_COLOUR, "#c0392b",
+            _ATTACKER_COLOUR, _PROFIT_COLOUR, _LOSS_COLOUR,
         ]
 
         link_sources = [0, 1, 2, 2, 2]
@@ -126,9 +145,9 @@ def build_sankey_html(event: dict, financials: dict) -> str:
         link_colours = [
             "rgba(243,156,18,0.50)",    # attacker capital  -> pool (orange)
             "rgba(74,111,165,0.45)",    # victim trade      -> pool (blue)
-            "rgba(46,204,113,0.55)",    # pool -> attacker return (green)
-            "rgba(231,76,60,0.35)",     # pool -> victim received (muted red)
-            "rgba(192,57,43,0.65)",     # pool -> slippage loss (deep red)
+            "rgba(243,156,18,0.60)",    # pool -> attacker return (orange)
+            "rgba(46,204,113,0.55)",    # pool -> victim received (green)
+            "rgba(231,76,60,0.65)",     # pool -> slippage loss (red)
         ]
         link_labels = [
             f"{attacker_in:.4f} {unit} attacker capital in",
