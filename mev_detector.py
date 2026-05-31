@@ -12,6 +12,7 @@ from web3 import Web3
 from src.credentials import Credentials
 from src.detectors.sandwich_detector import detect_sandwich_attacks
 from src.detectors.arbitrage_detector import detect_arbitrage
+from src.visualizations.visualize_sandwich import save_sandwich_html
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -279,6 +280,12 @@ def main():
 
     print("\n[*] Running arbitrage detection...")
     detect_arbitrage(export_csv=args.export_csv)
+
+    # After detection is done, generate the sandwich attack visualisation so
+    # the results are ready to open straight away without a separate command.
+    print("\n[*] Generating sandwich attack visualisation...")
+    save_sandwich_html(output_path="sandwich_attacks.html")
+    print("[✓] Sandwich visualisation saved -> sandwich_attacks.html")
 
 if __name__ == "__main__":
     main()
