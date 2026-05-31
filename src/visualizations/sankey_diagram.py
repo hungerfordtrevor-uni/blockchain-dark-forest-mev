@@ -151,7 +151,11 @@ def build_sankey_html(event: dict, financials: dict) -> str:
     # Add a footer with Etherscan links for all three transactions involved in
     # the attack — same style as the arbitrage card footer in flow_diagram.py.
     # Having all three lets you click through and verify the squeeze on-chain.
-    base_url = "https://etherscan.io/tx/"
+    # Ensure tx hashes have the 0x prefix — the DB stores them without it.
+    def etherscan_url(tx_hash: str) -> str:
+        h = tx_hash if tx_hash.startswith("0x") else "0x" + tx_hash
+        return f"https://etherscan.io/tx/{h}"
+
     footer = f"""
 <div style="
   display:flex; align-items:center; gap:16px;
@@ -164,13 +168,13 @@ def build_sankey_html(event: dict, financials: dict) -> str:
   <span>&middot;</span>
   <span>{event['pattern'] or 'sandwich'}</span>
   <span style="margin-left:auto; display:flex; gap:12px;">
-    <a href="{base_url}{event['frontrun_tx']}" target="_blank" style="color:#4a8fff;text-decoration:none;">
+    <a href="{etherscan_url(event['frontrun_tx'])}" target="_blank" style="color:#4a8fff;text-decoration:none;">
       Frontrun &#8599;
     </a>
-    <a href="{base_url}{event['victim_tx']}" target="_blank" style="color:#e74c3c;text-decoration:none;">
+    <a href="{etherscan_url(event['victim_tx'])}" target="_blank" style="color:#e74c3c;text-decoration:none;">
       Victim &#8599;
     </a>
-    <a href="{base_url}{event['backrun_tx']}" target="_blank" style="color:#2ecc71;text-decoration:none;">
+    <a href="{etherscan_url(event['backrun_tx'])}" target="_blank" style="color:#2ecc71;text-decoration:none;">
       Backrun &#8599;
     </a>
   </span>
