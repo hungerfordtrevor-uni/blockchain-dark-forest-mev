@@ -10,7 +10,7 @@ import src.scraper as sc
 from src.parsers.date_parsers import parse_date
 from web3 import Web3
 from src.credentials import Credentials
-from sandwich_detector import detect_sandwich_attacks
+from src.detectors.sandwich_detector import detect_sandwich_attacks
 from src.detectors.arbitrage_detector import detect_arbitrage
 
 def parse_args():
