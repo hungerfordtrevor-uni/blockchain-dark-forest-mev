@@ -2,7 +2,7 @@ import sqlite3
 from src.database.database import MEVDatabase
 from src.transformers.value_normaliser import (
     normalise_transaction_swaps,
-    calculate_transaction_usd_total,
+    calculate_transaction_usd_value,
 )
 
 # Connect to the SQLite database
@@ -14,7 +14,7 @@ conn.row_factory = sqlite3.Row
 cursor = conn.cursor()
 
 # Example transaction hash containing multiple swaps
-tx_hash = "0cd3e5574f37357741f7474e0d99102dfc2498e8a4467502ff8b3cf304a76c75"
+tx_hash = "41ac91084216f20502492440c8dc09b8355a1df22aa93171e9604f75e472436b"
 
 # Retrieve all swaps belonging to the transaction
 cursor.execute(
@@ -70,10 +70,10 @@ for swap in normalised:
 
 print()
 
-# Calculate total USD value across all swaps in transaction
-total = calculate_transaction_usd_total(normalised)
+# Calculate representative USD value for the transaction
+total = calculate_transaction_usd_value(normalised)
 
 # Display final aggregated transaction value
-print("TOTAL USD VALUE")
+print("REPRESENTATIVE USD VALUE")
 print(total)
 conn.close()
