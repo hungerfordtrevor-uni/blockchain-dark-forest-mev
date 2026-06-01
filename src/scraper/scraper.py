@@ -1103,6 +1103,45 @@ def fetch_and_store_swaps_for_block_range(
     conn.insert_swaps(swap_rows)
     stats["insert_seconds"] += time.perf_counter() - insert_started_at
 
+    # Second normalisation pass after insertion
+    # Now that swaps are in the database, block_inference can find
+    # stable/WETH swaps from the same block to derive a historical ETH price
+    # This upgrades any swaps that fell back to Kraken during the first pass
+    upgrade_rows = []
+    for tx_hash, tx_swaps in tx_groups.items():
+        # Only re-normalise swaps that used fallback_market_price
+        needs_upgrade = any(
+            s.get('normalisation_status') == 'fallback_market_price'
+            for s in tx_swaps
+        )
+        if not needs_upgrade:
+            continue
+
+        block_num = tx_swaps[0].get('block_number') if tx_swaps else None
+        normalise_transaction_swaps(tx_swaps, conn=conn, block_number=block_num)
+
+        # Collect updated values for database update
+        for s in tx_swaps:
+            if s.get('normalisation_status') == 'block_inference':
+                upgrade_rows.append((
+                    s.get('normalised_usd_value'),
+                    s.get('normalisation_status'),
+                    s['tx_hash'],
+                    s.get('swap_index', 0),
+                ))
+
+    # Write upgrades back to database
+    if upgrade_rows:
+        cursor = conn.conn.cursor()
+        cursor.executemany('''
+            UPDATE swaps
+            SET normalised_usd_value = ?, normalisation_status = ?
+            WHERE tx_hash = ? AND swap_index = ?
+        ''', upgrade_rows)
+        conn.conn.commit()
+        print(f"[+] Upgraded {len(upgrade_rows)} swap(s) to block_inference pricing")
+
+
     elapsed_seconds = time.perf_counter() - started_at
     print_status_message(
         f"[✓] Block(s) {range_label} done | {swaps_found} swaps | {stats['new_pools']} new pools | {elapsed_seconds:.1f}s"

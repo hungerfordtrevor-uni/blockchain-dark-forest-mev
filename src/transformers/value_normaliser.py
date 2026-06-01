@@ -47,7 +47,7 @@ def get_weth_price_from_db(conn, block_number: int, search_radius: int = 5) -> f
     Looks at the given block first, then walks outward up to search_radius blocks.
     Returns None if no usable stable/WETH swaps exist in the search window.
     """
-    cursor = conn.cursor()
+    cursor = conn.conn.cursor()
 
     # Look for stable swaps (USDC/USDT/DAI etc) that also involve WETH
     # within a small window of blocks around the target block.
@@ -139,8 +139,8 @@ def infer_weth_price_from_swap(swap):
         return None
     
     # Normalise addresses to lowercase for safe comparison
-    token_in = swap["token_in"].lower()
-    token_out = swap["token_out"].lower()
+    token_in = (swap["token_in"]["address"] if isinstance(swap["token_in"], dict) else swap["token_in"]).lower()
+    token_out = (swap["token_out"]["address"] if isinstance(swap["token_out"], dict) else swap["token_out"]).lower()
 
     # base_value is already the USD amount for stable swaps
     base_value = float(swap["base_value"])
