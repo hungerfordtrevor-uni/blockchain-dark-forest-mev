@@ -2,7 +2,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from src.dexConfig import DEX_CONFIG
-from src.dexConfig.classes import TokenReturn
+from src.dexConfig.classes import ChainConfig, TokenReturn
 
 ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
 
@@ -321,3 +321,94 @@ def backfill_swap_flows(
         })
 
     return backfilled
+
+
+def classify_transaction_trade_type(
+    tx_flows: list[dict],
+    chain_config: ChainConfig,
+) -> str | None:
+    """
+    Label a transaction as buy / sell / trade / arb based on net token movement
+    across all non-pool addresses (pools are already excluded from tx_flows).
+
+    Definitions:
+      - buy:   native or stable was net-spent and another token was net-received
+      - sell:  native or stable was net-received and another token was net-spent
+      - trade: no net movement of native or stable (pure token-to-token),
+               OR a cross-base swap (e.g. WETH↔USDC, USDC↔DAI)
+      - arb:   only native/stable moved on net, with no other-token net residual
+               (a single-currency loop like WETH→ALT→WETH; profit/loss falls out
+               as the net sign)
+      - None:  no classifiable net movement
+    """
+    native = chain_config['native_token'].lower()
+    stables = chain_config['stable_symbols']
+
+    # Net raw movement per token across every non-pool address.
+    # Router pass-throughs cancel here (in == out), so a residual only appears
+    # for addresses on the user side of the swap.
+    net_by_token: dict[str, int] = defaultdict(int)
+    kind_by_token: dict[str, str] = {}
+
+    for f in tx_flows:
+        token = f['token_address'].lower()
+        try:
+            # Read the raw amount in and out of this token
+            r_in = int(f['raw_amount_in'])
+            r_out = int(f['raw_amount_out'])
+        except (TypeError, ValueError):
+            continue
+
+        # Add this token into the dict with its value
+        net_by_token[token] += r_in - r_out
+
+        # If it doesn't exist in the token/type dict, add it
+        if token not in kind_by_token:
+            if token == native:
+                kind_by_token[token] = 'native'
+            elif f['token_symbol'] in stables:
+                kind_by_token[token] = 'stable'
+            else:
+                kind_by_token[token] = 'other'
+
+    # Prime the movement variables
+    stable_in = stable_out = native_in = native_out = other_in = other_out = False
+
+    # For each token in the movement
+    for token, net in net_by_token.items():
+        # If it didn't move, ignore it
+        if net == 0:
+            continue
+        # If a movement was a base token, register the base
+        if kind_by_token[token] == 'stable':
+            if net > 0: stable_in = True
+            else:       stable_out = True
+        elif kind_by_token[token] == 'native':
+            if net > 0: native_in = True
+            else:       native_out = True
+        else:
+            if net > 0: other_in = True
+            else:       other_out = True
+
+    # Pure token-to-token (no native/stable involvement)
+    if not stable_in and not stable_out and not native_in and not native_out:
+        if other_in or other_out:
+            return 'trade'
+        return None
+
+    # Check based on the out being a stable token
+    if stable_out:
+        if stable_in:
+            return 'arb'
+        if native_in:
+            return 'sell'
+
+    # Check based on the out being a native token
+    if native_out:
+        if native_in:
+            return 'arb'
+        if stable_in:
+            return 'buy'
+
+    # Mixed: base on both sides AND other token movement — closest meaning is trade.
+    return 'trade'

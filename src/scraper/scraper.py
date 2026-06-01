@@ -8,7 +8,7 @@ from src.database import MEVDatabase, pool as Pool
 from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
 from src.dexConfig.chain_config import CHAIN_CONFIG
 from src.dexConfig.classes import TokenReturn
-from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows, flush_flow_warnings
+from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows, classify_transaction_trade_type, flush_flow_warnings
 from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import (
     get_token_symbol,
@@ -64,7 +64,7 @@ SYMBOL_CALLDATA = Web3.keccak(text="symbol()")[:4]
 DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
 GET_PAIR_SELECTOR = Web3.keccak(text="getPair(address,address)")[:4]
 GET_POOL_SELECTOR = Web3.keccak(text="getPool(address,address,uint24)")[:4]
-SWAP_BLOCK_CHUNK_SIZE = 100
+SWAP_BLOCK_CHUNK_SIZE = 5
 STATUS_LINE_WIDTH = 140
 
 
@@ -212,10 +212,12 @@ def fetch_and_store_block(w3: Web3, conn: MEVDatabase, block_number: int, show_p
             # normalize gas to gwei to make it readable
             gas_price = tx.get('gasPrice', 0) / 10**9
     
-            # explicitly dropping r, s, v and blob stuff to save db space. Extract values and ensure valid
+            # explicitly dropping r, s, v and blob stuff to save db space. Extract values and ensure valid.
+            # tx_to is None for contract-creation transactions (e.g. MEV bots that deploy-and-execute
+            # in a single tx) — keep them so their Swap/Transfer logs satisfy downstream FK constraints.
             tx_hash = tx.get('hash')
             tx_from, tx_to = tx.get('from'), tx.get('to')
-            if tx_hash is not None and tx_from is not None and tx_to is not None:
+            if tx_hash is not None and tx_from is not None:
                 transaction_rows.append((
                     tx_hash.hex(),
                     number,
@@ -319,7 +321,7 @@ def fetch_swap_logs_for_block_range(
         except Exception as e:
             if range_start < range_end:
                 midpoint = (range_start + range_end) // 2
-                print_status(f"[*] Block(s) {range_label_inner} log range too large, splitting {range_start}-{range_end} into halves...")
+                print_status(f"[*] Block(s) {range_label_inner} log range too large, splitting {range_start}-{range_end} into halves... Error {e}")
                 left_logs = fetch_topic_range(topic, range_start, midpoint)
                 right_logs = fetch_topic_range(topic, midpoint + 1, range_end)
                 return left_logs + right_logs
@@ -1064,8 +1066,13 @@ def fetch_and_store_swaps_for_block_range(
                 value_usd_profit = None
                 value_usd_profit_address = None
 
+        # Classify the tx based on what the user-side net spent / received.
+        # buy = base spent for other; sell = base received for other; trade =
+        # token-to-token or cross-base swap; arb = single-currency loop.
+        trade_type = classify_transaction_trade_type(tx_flows, CHAIN_CONFIG[chain_id])
+
         # Store the line item ready to be rolled up into the transactions table
-        tx_usd_rows.append((value_usd_notional, value_usd_volume, value_usd_profit, value_usd_profit_address, tx_hash))
+        tx_usd_rows.append((value_usd_notional, value_usd_volume, value_usd_profit, value_usd_profit_address, trade_type, tx_hash))
 
     # Emit a single summary line for any noisy per-tx flow warnings this block produced.
     flush_flow_warnings()

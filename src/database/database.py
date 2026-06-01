@@ -77,9 +77,11 @@ class MEVDatabase:
                 value_usd_volume          REAL,
                 value_usd_profit          REAL,
                 value_usd_profit_address  TEXT,
+                trade_type                TEXT,
                 FOREIGN KEY (block_number) REFERENCES blocks (block_number) ON DELETE CASCADE
             )
         ''')
+        self._ensure_column(conn, "transactions", "trade_type", "TEXT")
 
         cursor.execute('''
             CREATE TABLE IF NOT EXISTS swaps (
@@ -652,7 +654,8 @@ class MEVDatabase:
             SET value_usd_notional       = ?,
                 value_usd_volume         = ?,
                 value_usd_profit         = ?,
-                value_usd_profit_address = ?
+                value_usd_profit_address = ?,
+                trade_type               = ?
             WHERE tx_hash = ?
         ''', rows)
         self.conn.commit()

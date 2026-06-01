@@ -1,3 +1,6 @@
+# HTML files
+*.html
+
 # Database files
 *.db
 *.sql
