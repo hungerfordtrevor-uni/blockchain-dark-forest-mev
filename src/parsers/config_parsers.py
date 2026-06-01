@@ -13,6 +13,9 @@ DEX_ALIASES = {
     "uniswapv3": "uniswap",
     "sushiswap": "sushiswap",
     "sushi": "sushiswap",
+    "sushiswap_v2": "sushiswap",
+    "sushiswapv2": "sushiswap",
+    "sushiswap v2": "sushiswap",
     "balancer": "balancer",
 }
 

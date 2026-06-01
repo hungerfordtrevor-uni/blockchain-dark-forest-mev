@@ -1,4 +1,3 @@
-
 from web3 import Web3
 from web3.types import LogReceipt
 
@@ -19,6 +18,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
         "Parser": example,
         "Version": "unknown"
         },
+
     "uniswap_v2": {
         "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
         "Protocol": "uniswap_v2",
@@ -26,6 +26,44 @@ DEX_CONFIG: dict[str, DexConfig] = {
         "FactoriesByChain": {
             1: [
                 "0x5C69bEe701ef814a2B6a3EDD4B1652CB9cc5aA6f",
+            ],
+        },
+        "FactoryAbi": [
+            {
+                "name": "getPair",
+                "type": "function",
+                "inputs": [
+                    {"name": "tokenA", "type": "address"},
+                    {"name": "tokenB", "type": "address"},
+                ],
+                "outputs": [{"name": "pair", "type": "address"}],
+                "stateMutability": "view",
+            }
+        ],
+        "PairAbi": [
+            {
+                "name": "token0", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+            {
+                "name": "token1", "type": "function",
+                "inputs": [], "outputs": [{"name": "", "type": "address"}],
+                "stateMutability": "view", "constant": True,
+            },
+        ],
+        "Parser": uniswap_v2
+    },
+
+    "sushiswap_v2": {
+        # SushiSwap V2 uses the same swap event format as Uniswap V2.
+        # The factory address is different to SushiSwap pools from Uniswap pools.
+        "Keccak": Web3.keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(),
+        "Protocol": "sushiswap_v2",
+        "Version": "v2",
+        "FactoriesByChain": {
+            1: [
+                "0xC0AEe478e3658e2610c5F7A4A2E1777cE9e4f2Ac",
             ],
         },
         "FactoryAbi": [

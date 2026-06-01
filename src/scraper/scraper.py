@@ -955,6 +955,9 @@ def fetch_and_store_swaps_for_block_range(
             else:
                 swap = protocol_config['Parser'](*parser_args)
             stats["parse_seconds"] += time.perf_counter() - parse_started_at
+            
+            if swap is not None:
+                swap['protocol'] = pool['protocol']
 
             if swap is None:
                 stats["parse_failures"] += 1
