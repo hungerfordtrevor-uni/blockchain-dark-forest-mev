@@ -974,8 +974,11 @@ def fetch_and_store_swaps_for_block_range(
     tx_groups: dict[str, list] = {}
     for s in pending_swaps:
         tx_groups.setdefault(s['tx_hash'], []).append(s)
-    for tx_swaps in tx_groups.values():
-        normalise_transaction_swaps(tx_swaps)
+    # Pass conn and block_number so normalise_transaction_swaps can look up
+    # a historical WETH/USD price from the database before falling back to Kraken
+    for tx_hash, tx_swaps in tx_groups.items():
+        block_num = tx_swaps[0].get('block_number') if tx_swaps else None
+        normalise_transaction_swaps(tx_swaps, conn=conn, block_number=block_num)
     
     # Aggregate and escalate swap values to the transaction layer
     # We are doing this on a transaction by transaction level, so create a list to accumulate all the db inserts / updates
