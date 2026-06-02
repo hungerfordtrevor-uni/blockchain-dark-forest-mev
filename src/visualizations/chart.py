@@ -63,6 +63,139 @@ def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
         f'<option value="{h}">{h}-hop</option>' for h in hop_counts
     )
 
+    # Plain string (not f-string) so JS braces don't need escaping.
+    # Uses EVENTS which is already defined earlier on the page.
+    pnl_chart_section = """\
+<div style="max-width:860px;margin:40px auto 0;">
+  <hr style="border:none;border-top:1px solid #2a4a9a;margin-bottom:32px;">
+  <h1 style="font-size:16px;margin-bottom:4px;">Profit &amp; Loss Overview</h1>
+  <div class="subtitle">All events sorted by time — bars show individual P&amp;L per event, line shows cumulative running total.</div>
+
+  <div style="display:flex;gap:12px;margin-bottom:24px;flex-wrap:wrap;">
+    <div style="flex:1;min-width:120px;background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:14px 20px;text-align:center;">
+      <div class="stat-label">Total P&amp;L</div>
+      <div id="stat-total" class="stat-value"></div>
+    </div>
+    <div style="flex:1;min-width:120px;background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:14px 20px;text-align:center;">
+      <div class="stat-label">Winners</div>
+      <div id="stat-winners" class="stat-value profit-val"></div>
+    </div>
+    <div style="flex:1;min-width:120px;background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:14px 20px;text-align:center;">
+      <div class="stat-label">Losers</div>
+      <div id="stat-losers" class="stat-value loss-val"></div>
+    </div>
+    <div style="flex:1;min-width:120px;background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:14px 20px;text-align:center;">
+      <div class="stat-label">Best Event</div>
+      <div id="stat-best" class="stat-value profit-val"></div>
+    </div>
+    <div style="flex:1;min-width:120px;background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:14px 20px;text-align:center;">
+      <div class="stat-label">Worst Event</div>
+      <div id="stat-worst" class="stat-value loss-val"></div>
+    </div>
+  </div>
+
+  <div style="background:#0e0e24;border:1px solid #2a4a9a;border-radius:12px;padding:20px;">
+    <canvas id="pnl-chart" height="300"></canvas>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const sorted = [...EVENTS].sort((a, b) => a.timestamp - b.timestamp);
+
+    let cum = 0;
+    const cumulative = sorted.map(e => +(cum += e.profit).toFixed(2));
+
+    const labels = sorted.map(e =>
+      new Date(e.timestamp * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    );
+
+    const fmt = v => {
+      const sign = v >= 0 ? '+' : '-';
+      return `${sign}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    };
+
+    const total   = sorted.reduce((s, e) => s + e.profit, 0);
+    const winners = sorted.filter(e => e.profit > 0).length;
+    const losers  = sorted.filter(e => e.profit < 0).length;
+    const best    = Math.max(...sorted.map(e => e.profit));
+    const worst   = Math.min(...sorted.map(e => e.profit));
+
+    const totalEl = document.getElementById('stat-total');
+    totalEl.textContent = fmt(total);
+    totalEl.className   = 'stat-value ' + (total >= 0 ? 'profit-val' : 'loss-val');
+    document.getElementById('stat-winners').textContent = winners;
+    document.getElementById('stat-losers').textContent  = losers;
+    document.getElementById('stat-best').textContent    = fmt(best);
+    document.getElementById('stat-worst').textContent   = fmt(worst);
+
+    new Chart(document.getElementById('pnl-chart'), {
+      data: {
+        labels,
+        datasets: [
+          {
+            type: 'bar',
+            label: 'Event P&L',
+            data: sorted.map(e => e.profit),
+            backgroundColor: sorted.map(e => e.profit >= 0 ? 'rgba(46,204,113,0.55)' : 'rgba(231,76,60,0.55)'),
+            borderColor:     sorted.map(e => e.profit >= 0 ? '#2ecc71' : '#e74c3c'),
+            borderWidth: 1,
+            order: 2,
+          },
+          {
+            type: 'line',
+            label: 'Cumulative P&L',
+            data: cumulative,
+            borderColor: '#4a8fff',
+            backgroundColor: 'rgba(74,143,255,0.07)',
+            borderWidth: 2,
+            pointRadius: 3,
+            pointBackgroundColor: '#4a8fff',
+            fill: true,
+            tension: 0.2,
+            order: 1,
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { color: '#aaa', boxWidth: 12 } },
+          tooltip: {
+            backgroundColor: '#0e0e24',
+            borderColor: '#2a4a9a',
+            borderWidth: 1,
+            titleColor: '#aaa',
+            bodyColor: '#e0e0e0',
+            callbacks: {
+              label: ctx => {
+                const v = ctx.parsed.y;
+                const sign = v >= 0 ? '+' : '-';
+                return ` ${ctx.dataset.label}: ${sign}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: '#556', font: { size: 10 } },
+            grid:  { color: '#1a2a3a' }
+          },
+          y: {
+            ticks: {
+              color: '#556',
+              callback: v => (v >= 0 ? '' : '-') + '$' + Math.abs(v).toLocaleString()
+            },
+            grid: { color: '#1a2a3a' }
+          }
+        }
+      }
+    });
+  })();
+</script>"""
+
     html = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -176,6 +309,8 @@ def save_top10_html(flow_cards: list[dict], output_path: str) -> None:
 
     applyFilter();
   </script>
+
+  {pnl_chart_section}
 </body>
 </html>"""
 
