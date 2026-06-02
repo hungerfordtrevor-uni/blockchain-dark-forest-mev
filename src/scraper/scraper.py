@@ -15,7 +15,6 @@ from src.config.globals import GET_PAIR_SELECTOR, GET_POOL_SELECTOR
 from src.config.globals import SWAP_BLOCK_CHUNK_SIZE, STATUS_LINE_WIDTH
 
 from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows, classify_transaction_trade_type, flush_flow_warnings
-from src.parsers.config_parsers import is_dex_allowed
 from src.tokens import get_token_symbol
 from src.transformers import normalise_transaction_swaps
 
@@ -632,8 +631,7 @@ def fetch_and_store_swaps_for_block_range(
     w3: Web3,
     conn: MEVDatabase,
     start_block: int,
-    end_block: int,
-    config_path: str = "config.yaml"
+    end_block: int
 ):
     """
     For a given block:
@@ -644,7 +642,7 @@ def fetch_and_store_swaps_for_block_range(
     enabled_dex_config = {
         protocol: data
         for protocol, data in DEX_CONFIG.items()
-        if is_dex_allowed(protocol, config_path)
+        if data['Version'] != 'skip'
     }
 
     if not enabled_dex_config:
@@ -1117,10 +1115,9 @@ def fetch_and_store_swaps_for_block_range(
 def fetch_and_store_swaps_for_block(
     w3: Web3,
     conn: MEVDatabase,
-    block_number: int,
-    config_path: str = "config.yaml"
+    block_number: int
 ):
-    return fetch_and_store_swaps_for_block_range(w3, conn, block_number, block_number, config_path)
+    return fetch_and_store_swaps_for_block_range(w3, conn, block_number, block_number)
 
 
 def contiguous_block_chunks(block_numbers: list[int], chunk_size: int = SWAP_BLOCK_CHUNK_SIZE):
