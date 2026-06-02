@@ -1,11 +1,5 @@
 # Blockchain Dark Forest – MEV Analysis
 
-## Important instructions
-
-[To be reviewed] `config.yaml` also controls which DEX parsers are enabled through `allowed-dexes`. If `allowed-dexes` is missing or empty, no DEX parsers will run.
-
----
-
 ## Overview
 
 This project explores Miner Extractable Value (MEV) in blockchain environments.  

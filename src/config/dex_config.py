@@ -33,7 +33,7 @@ DEX_CONFIG: dict[str, DexConfig] = {
                 }
             ],
         "Parser": example,
-        "Version": "unknown"
+        "Version": "skip"
         },
 
     "uniswap_v2": {
