@@ -1,5 +1,3 @@
-from datetime import datetime
-
 def get_block_by_timestamp(w3, target_timestamp):
     """
     Use binary search to find the block number closest to the target timestamp.

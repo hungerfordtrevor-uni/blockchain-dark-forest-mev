@@ -1,10 +1,9 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from src.dexConfig import DEX_CONFIG
-from src.dexConfig.classes import ChainConfig, TokenReturn
-
-ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+from src.config.dex_config import DEX_CONFIG
+from src.config.classes import ChainConfig, TokenReturn
+from src.config.globals import ZERO_ADDRESS
 
 # Counters that accumulate across all transactions in one block scrape.
 # The scraper calls flush_flow_warnings() once per block to emit a single
@@ -26,15 +25,6 @@ def flush_flow_warnings() -> None:
     _missing_metadata_count = 0
     _backfill_count = 0
 
-# A swap's normalised price is only as good as the swap that produced it.
-# Stable-anchored swaps are exact, tx-inferred WETH prices are tight to the
-# block, and market-fallback prices may be seconds-to-minutes stale.
-ANCHOR_CONFIDENCE = {
-    "already_stable": 3,
-    "transaction_inference": 2,
-    "fallback_market_price": 1,
-}
-
 
 def build_swap_price_anchors(tx_swaps: list[dict]) -> dict[str, Decimal]:
     """
@@ -50,8 +40,18 @@ def build_swap_price_anchors(tx_swaps: list[dict]) -> dict[str, Decimal]:
 
     The return here is basically map[token_address_string]per_token_value
     """
+
     anchors: dict[str, Decimal] = {}
     confidence: dict[str, int] = {}
+
+    # A swap's normalised price is only as good as the swap that produced it.
+    # Stable-anchored swaps are exact, tx-inferred WETH prices are tight to the
+    # block, and market-fallback prices may be seconds-to-minutes stale.
+    anchor_confidence = {
+        "already_stable": 3,
+        "transaction_inference": 2,
+        "fallback_market_price": 1,
+    }
 
     # For each swap
     for swap in tx_swaps:
@@ -62,7 +62,7 @@ def build_swap_price_anchors(tx_swaps: list[dict]) -> dict[str, Decimal]:
             continue
 
         # Read confidencce in price. If it is an unknown status, ignore and move on
-        rank = ANCHOR_CONFIDENCE.get(swap["normalisation_status"], 0)
+        rank = anchor_confidence.get(swap["normalisation_status"], 0)
         if rank == 0:
             continue
 

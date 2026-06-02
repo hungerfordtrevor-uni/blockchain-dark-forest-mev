@@ -1,5 +1,3 @@
-import string
-import yaml
 import requests
 import dotenv
 import os

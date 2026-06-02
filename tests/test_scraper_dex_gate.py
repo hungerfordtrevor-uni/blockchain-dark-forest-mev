@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from eth_abi.abi import encode
 
-from src.dexConfig import DEX_CONFIG
+from src.config import DEX_CONFIG
 import src.scraper.scraper as scraper
 from src.scraper.scraper import fetch_and_store_swaps_for_block
 from src.transformers.uniswap_v3 import Q96

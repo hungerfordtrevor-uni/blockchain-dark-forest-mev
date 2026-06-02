@@ -1,27 +1,8 @@
 from web3 import Web3
 
-from src.dexConfig import AbiEntry
-from src.dexConfig.classes import TokenReturn
+from src.config.classes import TokenReturn
+from src.config.dex_config import DEX_CONFIG
 
-
-ERC20_SYMBOL_ABI: list[AbiEntry] = [
-    {
-        "name": "symbol",
-        "type": "function",
-        "inputs": [],
-        "outputs": [{"name": "", "type": "string"}],
-        "stateMutability": "view",
-        "constant": True,
-    },
-    {
-        "name": "decimals",
-        "type": "function",
-        "inputs": [],
-        "outputs": [{"name": "", "type": "uint8"}],
-        "stateMutability": "view",
-        "constant": True,
-    }
-]
 
 def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     """
@@ -32,7 +13,7 @@ def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     try:
         token_contract = w3.eth.contract(
             address=w3.to_checksum_address(token_address),
-            abi=ERC20_SYMBOL_ABI,
+            abi=DEX_CONFIG['ERC20']['PairAbi'],
         )
         symbol = token_contract.functions.symbol().call()
         decimals = token_contract.functions.decimals().call()
@@ -58,7 +39,7 @@ def get_token_decimals(w3: Web3, token_address: str) -> int | None:
     try:
         token_contract = w3.eth.contract(
             address=w3.to_checksum_address(token_address),
-            abi=ERC20_SYMBOL_ABI,
+            abi=DEX_CONFIG['ERC20']['PairAbi'],
         )
         decimals = token_contract.functions.decimals().call()
     except Exception:
