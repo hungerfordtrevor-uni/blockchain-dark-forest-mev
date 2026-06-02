@@ -1,35 +1,25 @@
-"""
-Builds the Sankey (flow) diagram for a single sandwich attack.
+#Builds the Sankey (flow) diagram for a single sandwich attack.
+#
+#A Sankey diagram uses arrows whose thickness represents the amount of money
+#flowing — thick arrow = big amount, thin arrow = small amount.
+#
+#When real victim token amounts are available (attacks detected after the
+#SCRUM-157 upgrade) the diagram shows five flows:
+#
+#  [Attacker Capital In]   [Victim Trade In]
+#            \                  /
+#             v                v
+#            [Liquidity Pool]
+#           /        |         \
+#          v         v          v
+#  [Attacker    [Victim      [Victim
+#   Return]      Received]    Slippage Loss]
+#
+#When only base_value data is available (older attacks) it falls back to the
+#original three-node layout so existing records still render correctly.
 
-A Sankey diagram uses arrows whose thickness represents the amount of money
-flowing — thick arrow = big amount, thin arrow = small amount.
-
-When real victim token amounts are available (attacks detected after the
-SCRUM-157 upgrade) the diagram shows five flows:
-
-  [Attacker Capital In]   [Victim Trade In]
-            \                  /
-             v                v
-            [Liquidity Pool]
-           /        |         \
-          v         v          v
-  [Attacker    [Victim      [Victim
-   Return]      Received]    Slippage Loss]
-
-When only base_value data is available (older attacks) it falls back to the
-original three-node layout so existing records still render correctly.
-"""
-
-# Colour constants — kept consistent with the existing dark theme used
-# across the rest of the visualisation files.
-_BG_COLOUR      = "#1a1a2e"   # page background
-_PAPER_COLOUR   = "#0e0e24"   # chart background
-_ATTACKER_COLOUR = "#f39c12"  # orange — attacker capital
-_VICTIM_COLOUR  = "#4a6fa5"   # neutral blue for the victim node
-_POOL_COLOUR    = "#7788bb"   # mid-tone blue for the pool node
-_PROFIT_COLOUR  = "#2ecc71"   # green  — attacker profit (they win)
-_LOSS_COLOUR    = "#e74c3c"   # red    — victim loss (they lose)
-_TEXT_COLOUR    = "#c8d0e8"   # light text on dark background
+from src.config.visualisations import BG_COLOUR, PAPER_COLOUR, ATTACKER_COLOUR, VICTIM_COLOUR
+from src.config.visualisations import POOL_COLOUR, PROFIT_COLOUR, LOSS_COLOUR, TEXT_COLOUR
 
 
 def build_sankey_html(event: dict, financials: dict) -> str:
@@ -127,8 +117,8 @@ def build_sankey_html(event: dict, financials: dict) -> str:
             f"Victim Slippage Loss\n{slippage_val:.4f} {unit}",
         ]
         node_colours = [
-            _ATTACKER_COLOUR, _VICTIM_COLOUR, _POOL_COLOUR,
-            _ATTACKER_COLOUR, _PROFIT_COLOUR, _LOSS_COLOUR,
+            ATTACKER_COLOUR, VICTIM_COLOUR, POOL_COLOUR,
+            ATTACKER_COLOUR, PROFIT_COLOUR, LOSS_COLOUR,
         ]
 
         link_sources = [0, 1, 2, 2, 2]
@@ -170,7 +160,7 @@ def build_sankey_html(event: dict, financials: dict) -> str:
             f"Attacker Profit\n{attacker_profit_clamped:.4f} {unit}",
             f"Victim Received\n{victim_back:.4f} {unit}",
         ]
-        node_colours = [_VICTIM_COLOUR, _POOL_COLOUR, _PROFIT_COLOUR, _LOSS_COLOUR]
+        node_colours = [VICTIM_COLOUR, POOL_COLOUR, PROFIT_COLOUR, LOSS_COLOUR]
 
         link_sources = [0, 1, 1]
         link_targets = [1, 2, 3]
@@ -216,14 +206,14 @@ def build_sankey_html(event: dict, financials: dict) -> str:
                 f"Attacker: {attacker_short} &nbsp;|&nbsp; Victim: {victim_short}"
                 f"</span>"
             ),
-            font=dict(color=_TEXT_COLOUR, size=15),
+            font=dict(color=TEXT_COLOUR, size=15),
             x=0.01,
         ),
-        paper_bgcolor=_PAPER_COLOUR,
-        plot_bgcolor=_PAPER_COLOUR,
+        paper_bgcolor=PAPER_COLOUR,
+        plot_bgcolor=PAPER_COLOUR,
         # Layout-level font applies to all text in the chart including node labels —
         # this overrides Plotly's default white-glow style on Sankey labels.
-        font=dict(color=_TEXT_COLOUR, family="Arial, sans-serif", size=12),
+        font=dict(color=TEXT_COLOUR, family="Arial, sans-serif", size=12),
         margin=dict(t=80, l=20, r=20, b=20),
         height=380,
     )
