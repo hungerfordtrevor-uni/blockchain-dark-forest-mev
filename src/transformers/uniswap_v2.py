@@ -3,7 +3,7 @@ from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
-from src.dexConfig.classes import AbiEntry, ChainConfig, SwapRecord, TokenReturn
+from src.config import AbiEntry, ChainConfig, SwapRecord, TokenReturn
 
 def uniswap_v2(log: LogReceipt, tx_hash: str, w3: Web3, abi: list[AbiEntry], token0: TokenReturn, token1: TokenReturn, chain_config: ChainConfig) -> SwapRecord | None:
     try:

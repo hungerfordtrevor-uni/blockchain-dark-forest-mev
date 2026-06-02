@@ -1,11 +1,8 @@
 import sqlite3
 from typing import TypedDict
 
-from pydantic_core.core_schema import none_schema
-
-from src.dexConfig.classes import TokenReturn
-
-DB_NAME = "mev_data.db"
+from src.config.classes import TokenReturn
+from src.config.globals import DB_NAME
 
 
 class pool(TypedDict):

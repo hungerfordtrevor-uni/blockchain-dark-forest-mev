@@ -1,13 +1,11 @@
-from src.dexConfig.chain_config import CHAIN_CONFIG
+from src.config.chain_config import CHAIN_CONFIG
+from src.config.globals import ETHEREUM_MAINNET, FALLBACK_WETH_PRICE
 import ccxt
-
-ETHEREUM_MAINNET = 1
-FALLBACK_WETH_PRICE = None
 
 # Retrieve configured WETH address from chain config
 # WETH is treated as the native wrapped asset
 # Stored as lowercase so all address comparisons are case-insensitive
-WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"].lower()
+WETH_ADDRESS = CHAIN_CONFIG[ETHEREUM_MAINNET]["native_token"].lower() #Sub-global variable
 
 # Initialise Kraken exchange connection once
 # This avoids repeatedly reconnecting during processing

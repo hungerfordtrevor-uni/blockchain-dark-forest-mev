@@ -1,5 +1,5 @@
 
-from src.dexConfig.classes import ChainConfig
+from src.config.classes import ChainConfig
 
 
 CHAIN_CONFIG: dict[int, ChainConfig] = {

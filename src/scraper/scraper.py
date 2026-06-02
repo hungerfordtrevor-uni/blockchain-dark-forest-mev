@@ -1,72 +1,27 @@
-from inspect import trace
 import time
 from typing import overload
 from ens.ens import HexBytes
 from eth_abi.abi import decode, encode
 from web3 import Web3
+
 from src.database import MEVDatabase, pool as Pool
-from src.dexConfig import DEX_CONFIG, AbiEntry, FactoryAbiEntry
-from src.dexConfig.chain_config import CHAIN_CONFIG
-from src.dexConfig.classes import TokenReturn
+
+from src.config.dex_config import DEX_CONFIG, AbiEntry
+from src.config.chain_config import CHAIN_CONFIG
+from src.config.classes import TokenReturn, FactoryAbiEntry
+from src.config.globals import MULTICALL3_BY_CHAIN, MULTICALL3_ABI
+from src.config.globals import TOKEN0_CALLDATA, TOKEN1_CALLDATA, FEE_CALLDATA, SYMBOL_CALLDATA, DECIMALS_CALLDATA
+from src.config.globals import GET_PAIR_SELECTOR, GET_POOL_SELECTOR
+from src.config.globals import SWAP_BLOCK_CHUNK_SIZE, STATUS_LINE_WIDTH
+
 from src.parsers.aggregate_swaps import build_swap_price_anchors, compute_transaction_flows, backfill_swap_flows, classify_transaction_trade_type, flush_flow_warnings
 from src.parsers.config_parsers import is_dex_allowed
-from src.tokens import (
-    get_token_symbol,
-    ERC20_SYMBOL_ABI
-)
+from src.tokens import get_token_symbol
 from src.transformers import normalise_transaction_swaps
-
 
 # Keeps track of warnings we have already printed, so we do not print the same
 # missing-chain message for every block.
 _unsupported_chain_warnings: set[tuple[str, int]] = set()
-
-MULTICALL3_BY_CHAIN = {
-    1: "0xcA11bde05977b3631167028862bE2a173976CA11",
-    11155111: "0xcA11bde05977b3631167028862bE2a173976CA11",
-}
-
-MULTICALL3_ABI = [
-    {
-        "inputs": [
-            {
-                "components": [
-                    {"internalType": "address", "name": "target", "type": "address"},
-                    {"internalType": "bool", "name": "allowFailure", "type": "bool"},
-                    {"internalType": "bytes", "name": "callData", "type": "bytes"},
-                ],
-                "internalType": "struct Multicall3.Call3[]",
-                "name": "calls",
-                "type": "tuple[]",
-            }
-        ],
-        "name": "aggregate3",
-        "outputs": [
-            {
-                "components": [
-                    {"internalType": "bool", "name": "success", "type": "bool"},
-                    {"internalType": "bytes", "name": "returnData", "type": "bytes"},
-                ],
-                "internalType": "struct Multicall3.Result[]",
-                "name": "returnData",
-                "type": "tuple[]",
-            }
-        ],
-        "stateMutability": "payable",
-        "type": "function",
-    }
-]
-
-TOKEN0_CALLDATA = Web3.keccak(text="token0()")[:4]
-TOKEN1_CALLDATA = Web3.keccak(text="token1()")[:4]
-FEE_CALLDATA = Web3.keccak(text="fee()")[:4]
-SYMBOL_CALLDATA = Web3.keccak(text="symbol()")[:4]
-DECIMALS_CALLDATA = Web3.keccak(text="decimals()")[:4]
-GET_PAIR_SELECTOR = Web3.keccak(text="getPair(address,address)")[:4]
-GET_POOL_SELECTOR = Web3.keccak(text="getPool(address,address,uint24)")[:4]
-SWAP_BLOCK_CHUNK_SIZE = 5
-STATUS_LINE_WIDTH = 140
-
 
 def hex_value(value) -> str:
     if hasattr(value, "hex"):
@@ -100,7 +55,7 @@ def get_token_symbol(w3: Web3, token_address: str) -> TokenReturn | None:
     try:
         token_contract = w3.eth.contract(
             address=w3.to_checksum_address(token_address),
-            abi=ERC20_SYMBOL_ABI,
+            abi=DEX_CONFIG['ERC20']["PairAbi"],
         )
         symbol = token_contract.functions.symbol().call()
         decimals = token_contract.functions.decimals().call()

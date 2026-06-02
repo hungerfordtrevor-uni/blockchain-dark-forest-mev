@@ -4,11 +4,8 @@ from web3 import Web3
 from web3.types import LogReceipt
 from eth_abi.abi import decode
 
-from src.dexConfig.classes import AbiEntry, ChainConfig, SwapRecord, TokenReturn
-
-
-Q96 = 2 ** 96
-PRICE_PRECISION = 78
+from src.config.classes import AbiEntry, ChainConfig, SwapRecord, TokenReturn
+from src.config.globals import Q96, PRICE_PRECISION
 
 
 def sqrt_price_x96_to_price(

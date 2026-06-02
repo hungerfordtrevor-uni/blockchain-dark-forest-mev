@@ -3,18 +3,7 @@ import pandas as pd
 import os
 from datetime import datetime
 from src.database.database import MEVDatabase
-
-OUTPUT_COLUMNS = [
-    'tx_hash',
-    'loop_index',
-    'block_number',
-    'sender',
-    'path',
-    'num_hops',
-    'profit_usd',
-    'token_type',
-    'pattern',
-]
+from src.config.globals import OUTPUT_COLUMNS
 
 
 def export_to_csv(df: pd.DataFrame, output_dir: str = 'exports') -> str:
